@@ -1,0 +1,132 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.IgnoreExtraProperties
+
+enum class ProductCategory(val displayName: String) {
+    FASHION("Fashion"),
+    KITCHEN("Kitchen"),
+    BEAUTY("Beauty"),
+    ELECTRONICS("Electronics"),
+    HOME("Home Decor"),
+    ACCESSORIES("Accessories");
+
+    companion object {
+        fun fromRaw(raw: String?): ProductCategory =
+            entries.firstOrNull { it.name == raw } ?: FASHION
+    }
+}
+
+enum class OrderStatus(val label: String) {
+    NEW("New Order"),
+    CONFIRMED("Confirmed"),
+    SHIPPED("Shipped"),
+    DELIVERED("Delivered"),
+    CANCELLED("Cancelled");
+
+    companion object {
+        fun fromRaw(raw: String?): OrderStatus =
+            entries.firstOrNull { it.name == raw } ?: NEW
+    }
+}
+
+enum class PaymentMethod(val label: String) {
+    COD("Cash on Delivery"),
+    UPI_REF("UPI / Online");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentMethod =
+            entries.firstOrNull { it.name == raw } ?: COD
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StoreProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val storeName: String = "My Reseller Store",
+    val ownerName: String = "Store Owner",
+    val phone: String = "",
+    val defaultMarginPercent: Long = 25L,
+    @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
+    @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "userId" to userId,
+        "storeName" to storeName.trim().take(60).ifBlank { "My Reseller Store" },
+        "ownerName" to ownerName.trim().take(60).ifBlank { "Store Owner" },
+        "phone" to phone.trim().take(20),
+        "defaultMarginPercent" to defaultMarginPercent.coerceIn(0L, 500L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StoreProduct(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val description: String = "",
+    val category: String = ProductCategory.FASHION.name,
+    val supplierSource: String = "",
+    val supplierPrice: Double = 0.0,
+    val sellingPrice: Double = 0.0,
+    val stockQty: Long = 10L,
+    val imageUri: String? = null,
+    val active: Boolean = true,
+    @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
+    @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val profitPerUnit: Double
+        get() = sellingPrice - supplierPrice
+
+    fun toCreateMap(): Map<String, Any> {
+        val raw = mutableMapOf<String, Any?>(
+            "userId" to userId,
+            "name" to name.trim().take(100),
+            "description" to description.trim().take(500),
+            "category" to ProductCategory.fromRaw(category).name,
+            "supplierSource" to supplierSource.trim().take(80),
+            "supplierPrice" to supplierPrice.coerceIn(0.0, 1_000_000.0),
+            "sellingPrice" to sellingPrice.coerceIn(1.0, 1_000_000.0),
+            "stockQty" to stockQty.coerceIn(0L, 100_000L),
+            "imageUri" to imageUri?.trim()?.take(1000)?.takeIf { it.isNotBlank() },
+            "active" to active,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StoreOrder(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val orderNumber: String = "",
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val deliveryAddress: String = "",
+    val paymentMethod: String = PaymentMethod.COD.name,
+    val itemSummary: String = "",
+    val totalItemsCount: Long = 1L,
+    val supplierTotal: Double = 0.0,
+    val sellingTotal: Double = 0.0,
+    val profitTotal: Double = 0.0,
+    val status: String = OrderStatus.NEW.name,
+    @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
+    @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class CartItem(
+    val product: StoreProduct,
+    val quantity: Int = 1
+)

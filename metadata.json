@@ -1,0 +1,6 @@
+{
+  "name": "MarginMart",
+  "description": "Reseller storefront and order manager where you set your own custom selling price and margin on every product and receive customer orders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

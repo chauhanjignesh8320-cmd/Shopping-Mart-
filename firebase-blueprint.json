@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "StoreProfile": {
+      "title": "StoreProfile",
+      "description": "Reseller store configuration and default markup preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "storeName": { "type": "string", "description": "Custom storefront title." },
+        "ownerName": { "type": "string", "description": "Reseller display name." },
+        "phone": { "type": "string", "description": "Contact phone number." },
+        "defaultMarginPercent": { "type": "integer", "description": "Default profit markup percentage (0-500)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "storeName", "ownerName", "phone", "defaultMarginPercent", "createdAt", "updatedAt"]
+    },
+    "StoreProduct": {
+      "title": "StoreProduct",
+      "description": "Product listed by the reseller with base supplier price and custom selling price.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Product title." },
+        "description": { "type": "string", "description": "Product details and sizing." },
+        "category": { "type": "string", "enum": ["FASHION", "KITCHEN", "BEAUTY", "ELECTRONICS", "HOME", "ACCESSORIES"] },
+        "supplierSource": { "type": "string", "description": "Supplier note or catalog source." },
+        "supplierPrice": { "type": "number", "description": "Base supplier cost in INR." },
+        "sellingPrice": { "type": "number", "description": "Reseller custom selling price in INR." },
+        "stockQty": { "type": "integer", "description": "Available stock count." },
+        "imageUri": { "type": "string", "description": "Optional local file path or image URL." },
+        "active": { "type": "boolean", "description": "Whether product is visible in storefront." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "name", "description", "category", "supplierSource", "supplierPrice", "sellingPrice", "stockQty", "active", "createdAt", "updatedAt"]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Customer order placed at the reseller's custom selling price.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderNumber": { "type": "string", "description": "Readable order reference code." },
+        "customerName": { "type": "string", "description": "Customer full name." },
+        "customerPhone": { "type": "string", "description": "Customer contact number." },
+        "deliveryAddress": { "type": "string", "description": "Delivery address." },
+        "paymentMethod": { "type": "string", "enum": ["COD", "UPI_REF"] },
+        "itemSummary": { "type": "string", "description": "Summary of ordered items and quantities." },
+        "totalItemsCount": { "type": "integer", "description": "Total units ordered." },
+        "supplierTotal": { "type": "number", "description": "Sum of supplier base costs." },
+        "sellingTotal": { "type": "number", "description": "Order total at reseller custom selling prices." },
+        "profitTotal": { "type": "number", "description": "Net reseller margin earned on this order." },
+        "status": { "type": "string", "enum": ["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "orderNumber", "customerName", "customerPhone", "deliveryAddress", "paymentMethod", "itemSummary", "totalItemsCount", "supplierTotal", "sellingTotal", "profitTotal", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/StoreProfile" },
+      "description": "Reseller store settings and default margin."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/StoreProduct" },
+      "description": "Products with custom reseller selling prices."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/StoreOrder" },
+      "description": "Incoming orders placed at the reseller's custom prices."
+    }
+  }
+}

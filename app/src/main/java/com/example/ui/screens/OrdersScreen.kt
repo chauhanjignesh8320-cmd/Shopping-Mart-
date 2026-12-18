@@ -1,0 +1,402 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.data.OrderStatus
+import com.example.data.PaymentMethod
+import com.example.data.StoreOrder
+import com.example.data.StoreProfile
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.AmberGoldBg
+import com.example.ui.theme.BorderWarm
+import com.example.ui.theme.CardWhite
+import com.example.ui.theme.DangerRed
+import com.example.ui.theme.DangerRedBg
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.MagentaSoft
+import com.example.ui.theme.PlumDeep
+import com.example.ui.theme.PlumPrimary
+import com.example.ui.theme.ProfitEmerald
+import com.example.ui.theme.ProfitEmeraldBg
+import com.example.ui.theme.SoftSurface
+import com.example.ui.theme.SpaceGroteskMono
+
+@Composable
+fun OrdersScreen(
+    orders: List<StoreOrder>,
+    selectedFilter: OrderStatus?,
+    onSelectFilter: (OrderStatus?) -> Unit,
+    onUpdateStatus: (orderId: String, newStatus: OrderStatus) -> Unit,
+    onBackToShop: () -> Unit
+) {
+    BackHandler(onBack = onBackToShop)
+
+    val validOrders = remember(orders) {
+        orders.filter { OrderStatus.fromRaw(it.status) != OrderStatus.CANCELLED }
+    }
+    val totalSales = validOrders.sumOf { it.sellingTotal }
+    val totalProfit = validOrders.sumOf { it.profitTotal }
+
+    val filteredOrders = remember(orders, selectedFilter) {
+        if (selectedFilter == null) orders else orders.filter { it.status == selectedFilter.name }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = PlumDeep)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("TOTAL SALES", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(formatRupees(totalSales), color = Color.White, fontFamily = SpaceGroteskMono, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                        Text("${validOrders.size} Active Orders", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
+                    }
+                }
+                Card(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ProfitEmeraldBg),
+                    border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.4f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("YOUR NET PROFIT", color = ProfitEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(formatRupees(totalProfit), color = ProfitEmerald, fontFamily = SpaceGroteskMono, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                        Text("From custom pricing", color = InkSecondary, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedFilter == null,
+                    onClick = { onSelectFilter(null) },
+                    label = { Text("All (${orders.size})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = PlumPrimary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+                OrderStatus.entries.forEach { st ->
+                    FilterChip(
+                        selected = selectedFilter == st,
+                        onClick = { onSelectFilter(if (selectedFilter == st) null else st) },
+                        label = { Text(st.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PlumPrimary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+        }
+
+        if (filteredOrders.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardWhite),
+                    border = BorderStroke(1.dp, BorderWarm)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = PlumPrimary, modifier = Modifier.size(40.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("No Orders Yet", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = InkPrimary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "When customers place orders from your Shop tab at your custom selling prices, they appear here with your profit breakdown.",
+                            color = InkSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        } else {
+            items(filteredOrders, key = { it.id }) { order ->
+                val status = OrderStatus.fromRaw(order.status)
+                val payment = PaymentMethod.fromRaw(order.paymentMethod)
+                val (badgeBg, badgeFg) = when (status) {
+                    OrderStatus.NEW -> AmberGoldBg to Color(0xFFB45309)
+                    OrderStatus.CONFIRMED -> MagentaSoft to PlumDeep
+                    OrderStatus.SHIPPED -> SoftSurface to PlumPrimary
+                    OrderStatus.DELIVERED -> ProfitEmeraldBg to ProfitEmerald
+                    OrderStatus.CANCELLED -> DangerRedBg to DangerRed
+                }
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardWhite),
+                    border = BorderStroke(1.dp, BorderWarm),
+                    modifier = Modifier.testTag("order_card_${order.id}")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#${order.orderNumber} • ${payment.label}",
+                                fontFamily = SpaceGroteskMono,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = PlumDeep
+                            )
+                            Surface(color = badgeBg, shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    text = status.label,
+                                    color = badgeFg,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(order.itemSummary, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = InkPrimary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("${order.customerName} (${order.customerPhone})", fontSize = 13.sp, color = InkPrimary)
+                        Text(order.deliveryAddress, fontSize = 12.sp, color = InkSecondary)
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(color = SoftSurface, shape = RoundedCornerShape(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Order: ${formatRupees(order.sellingTotal)}",
+                                    fontFamily = SpaceGroteskMono,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = "Profit: +${formatRupees(order.profitTotal)}",
+                                    fontFamily = SpaceGroteskMono,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = ProfitEmerald
+                                )
+                            }
+                        }
+
+                        if (status != OrderStatus.DELIVERED && status != OrderStatus.CANCELLED) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val nextAction = when (status) {
+                                    OrderStatus.NEW -> OrderStatus.CONFIRMED to "Confirm Order"
+                                    OrderStatus.CONFIRMED -> OrderStatus.SHIPPED to "Mark Shipped"
+                                    OrderStatus.SHIPPED -> OrderStatus.DELIVERED to "Mark Delivered"
+                                    else -> null
+                                }
+                                if (nextAction != null) {
+                                    Button(
+                                        onClick = { onUpdateStatus(order.id, nextAction.first) },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(nextAction.second, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { onUpdateStatus(order.id, OrderStatus.CANCELLED) },
+                                    border = BorderStroke(1.dp, DangerRed),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Cancel", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StoreSettingsDialog(
+    profile: StoreProfile,
+    onSave: (storeName: String, ownerName: String, phone: String, defaultMargin: Long) -> Unit,
+    onSignOut: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var storeName by remember { mutableStateOf(profile.storeName) }
+    var ownerName by remember { mutableStateOf(profile.ownerName) }
+    var phone by remember { mutableStateOf(profile.phone) }
+    var defaultMargin by remember { mutableStateOf(profile.defaultMarginPercent.toString()) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Storefront, contentDescription = null, tint = PlumPrimary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Store Settings", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = InkPrimary)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    }
+                }
+
+                OutlinedTextField(
+                    value = storeName,
+                    onValueChange = { storeName = it.take(60) },
+                    label = { Text("Your Store Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = ownerName,
+                    onValueChange = { ownerName = it.take(60) },
+                    label = { Text("Owner Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it.take(15) },
+                    label = { Text("Seller Contact Phone") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = defaultMargin,
+                    onValueChange = { defaultMargin = it.filter { c -> c.isDigit() }.take(3) },
+                    label = { Text("Default Profit Markup (%)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        onSave(
+                            storeName,
+                            ownerName,
+                            phone,
+                            defaultMargin.toLongOrNull() ?: 25L
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("save_store_settings_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary)
+                ) {
+                    Text("Save Store Settings", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("sign_out_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, DangerRed),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sign Out", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
