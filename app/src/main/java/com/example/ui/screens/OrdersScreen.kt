@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,6 +89,7 @@ fun OrdersScreen(
     onBackToShop: () -> Unit
 ) {
     BackHandler(onBack = onBackToShop)
+    val context = LocalContext.current
 
     val validOrders = remember(orders) {
         orders.filter { OrderStatus.fromRaw(it.status) != OrderStatus.CANCELLED }
@@ -255,9 +262,71 @@ fun OrdersScreen(
 
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(order.itemSummary, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = InkPrimary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("${order.customerName} (${order.customerPhone})", fontSize = 13.sp, color = InkPrimary)
-                        Text(order.deliveryAddress, fontSize = 12.sp, color = InkSecondary)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            color = SoftSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(0.8.dp, BorderWarm),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = order.customerName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clickable {
+                                                val dialIntent = Intent(Intent.ACTION_DIAL).apply {
+                                                    data = Uri.parse("tel:${order.customerPhone}")
+                                                }
+                                                context.startActivity(dialIntent)
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Phone,
+                                            contentDescription = "Call customer",
+                                            tint = ProfitEmerald,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = order.customerPhone,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = SpaceGroteskMono,
+                                            color = ProfitEmerald
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = PlumPrimary,
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = order.deliveryAddress,
+                                        fontSize = 12.sp,
+                                        color = InkSecondary,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(color = SoftSurface, shape = RoundedCornerShape(10.dp)) {

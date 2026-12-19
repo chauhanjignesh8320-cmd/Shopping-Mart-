@@ -497,7 +497,10 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                 cart = cart,
                                 onSearchChange = viewModel::updateSearchQuery,
                                 onSelectCategory = viewModel::selectCategory,
-                                onAddToCart = viewModel::addToCart,
+                                onAddToCart = { product ->
+                                    viewModel.addToCart(product)
+                                    showCartSheet = true
+                                },
                                 onOpenCart = { showCartSheet = true },
                                 onGoToAddProduct = {
                                     if (isAdmin) {
@@ -511,7 +514,10 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                             StoreTab.CATEGORIES -> CategoriesScreen(
                                 products = products,
                                 onBrowseCategory = viewModel::browseCategory,
-                                onAddToCart = viewModel::addToCart,
+                                onAddToCart = { product ->
+                                    viewModel.addToCart(product)
+                                    showCartSheet = true
+                                },
                                 onBackToShop = { viewModel.selectTab(StoreTab.SHOP) }
                             )
 
@@ -583,6 +589,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                 if (showCartSheet) {
                     CartCheckoutSheet(
                         cart = cart,
+                        defaultCustomerName = firebaseUser.displayName?.trim().orEmpty(),
                         rewardPoints = wallet?.rewardPoints ?: 0L,
                         onUpdateQty = viewModel::updateCartQuantity,
                         onPlaceOrder = viewModel::placeOrder,

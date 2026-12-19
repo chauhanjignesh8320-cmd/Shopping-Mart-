@@ -35,7 +35,11 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -727,7 +731,7 @@ private fun ProductDetailSheet(
                 ) {
                     Icon(Icons.Rounded.AddShoppingCart, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Order / Add (${formatRupees(product.sellingPrice)})", fontWeight = FontWeight.ExtraBold)
+                    Text("Order Now (${formatRupees(product.sellingPrice)})", fontWeight = FontWeight.ExtraBold)
                 }
             }
             Spacer(modifier = Modifier.height(22.dp))
@@ -739,19 +743,43 @@ private fun ProductDetailSheet(
 @Composable
 fun CartCheckoutSheet(
     cart: List<CartItem>,
+    defaultCustomerName: String = "",
     rewardPoints: Long = 0L,
     onUpdateQty: (String, Int) -> Unit,
     onPlaceOrder: (customerName: String, phone: String, address: String, paymentMethod: PaymentMethod, onSuccess: (String) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var customerName by remember { mutableStateOf("") }
+    var customerName by remember { mutableStateOf(defaultCustomerName.take(60)) }
     var customerPhone by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
+    var streetAddress by remember { mutableStateOf("") }
+    var landmark by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
+    var pincode by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.COD) }
     var placedOrderNum by remember { mutableStateOf<String?>(null) }
+    var attemptedSubmit by remember { mutableStateOf(false) }
 
     val sellingTotal = cart.sumOf { it.product.sellingPrice * it.quantity }
+    val digitsPhone = customerPhone.filter { it.isDigit() }
+    val isNameValid = customerName.trim().length >= 2
+    val isPhoneValid = digitsPhone.length == 10
+    val isStreetValid = streetAddress.trim().length >= 4
+    val isCityValid = city.trim().length >= 2
+    val isPincodeValid = pincode.length == 6
+    val canSubmit = cart.isNotEmpty() && isNameValid && isPhoneValid && isStreetValid && isCityValid && isPincodeValid
+
+    val fullDeliveryAddress = buildString {
+        append(streetAddress.trim())
+        if (landmark.isNotBlank()) {
+            append(", Near ")
+            append(landmark.trim())
+        }
+        append(", ")
+        append(city.trim())
+        append(" - ")
+        append(pincode.trim())
+    }.take(250)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -827,38 +855,107 @@ fun CartCheckoutSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "DELIVERY DETAILS",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = PlumDeep
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
                     value = customerName,
                     onValueChange = { customerName = it.take(60) },
-                    label = { Text("Customer Name") },
+                    label = { Text("Full Name *") },
+                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                    isError = attemptedSubmit && !isNameValid,
+                    supportingText = if (attemptedSubmit && !isNameValid) {
+                        { Text("Please enter your full name") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("checkout_name_input")
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
                     value = customerPhone,
-                    onValueChange = { customerPhone = it.take(15) },
-                    label = { Text("Customer Mobile Number") },
+                    onValueChange = { raw -> customerPhone = raw.filter { it.isDigit() }.take(10) },
+                    label = { Text("Mobile Number (10 digits) *") },
+                    prefix = { Text("+91 ", fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                    isError = attemptedSubmit && !isPhoneValid,
+                    supportingText = if (attemptedSubmit && !isPhoneValid) {
+                        { Text("Enter a valid 10-digit mobile number") }
+                    } else null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("checkout_phone_input")
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it.take(240) },
-                    label = { Text("Delivery Address & Pincode") },
+                    value = streetAddress,
+                    onValueChange = { streetAddress = it.take(120) },
+                    label = { Text("House No., Building, Street / Area *") },
+                    leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                    isError = attemptedSubmit && !isStreetValid,
+                    supportingText = if (attemptedSubmit && !isStreetValid) {
+                        { Text("Enter your full street address") }
+                    } else null,
                     minLines = 2,
                     maxLines = 3,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("checkout_address_input")
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = landmark,
+                    onValueChange = { landmark = it.take(60) },
+                    label = { Text("Landmark (Optional)") },
+                    leadingIcon = { Icon(Icons.Rounded.LocationOn, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("checkout_landmark_input")
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = city,
+                        onValueChange = { city = it.take(40) },
+                        label = { Text("City / Village *") },
+                        isError = attemptedSubmit && !isCityValid,
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .testTag("checkout_city_input")
+                    )
+                    OutlinedTextField(
+                        value = pincode,
+                        onValueChange = { raw -> pincode = raw.filter { it.isDigit() }.take(6) },
+                        label = { Text("Pincode *") },
+                        isError = attemptedSubmit && !isPincodeValid,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("checkout_pincode_input")
+                    )
+                }
+                if (attemptedSubmit && (!isCityValid || !isPincodeValid)) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Enter City/Village and a valid 6-digit Pincode",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 11.sp
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -925,11 +1022,14 @@ fun CartCheckoutSheet(
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = {
-                        onPlaceOrder(customerName, customerPhone, address, paymentMethod) { ordNum ->
-                            placedOrderNum = ordNum
+                        attemptedSubmit = true
+                        if (canSubmit) {
+                            onPlaceOrder(customerName.trim(), digitsPhone, fullDeliveryAddress, paymentMethod) { ordNum ->
+                                placedOrderNum = ordNum
+                            }
                         }
                     },
-                    enabled = cart.isNotEmpty() && customerName.trim().isNotEmpty() && customerPhone.trim().length >= 6 && address.trim().length >= 4,
+                    enabled = cart.isNotEmpty(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
