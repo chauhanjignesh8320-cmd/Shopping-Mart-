@@ -17,8 +17,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -78,6 +83,7 @@ import com.example.ui.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
 import com.example.ui.screens.CartCheckoutSheet
+import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.PricingStudioScreen
 import com.example.ui.screens.ProductEditorSheet
@@ -326,6 +332,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                         text = when {
                                             activeTab == StoreTab.SHOP && isAdmin -> "Owner Storefront"
                                             activeTab == StoreTab.SHOP -> "Live Catalog"
+                                            activeTab == StoreTab.CATEGORIES -> "Browse Categories"
                                             activeTab == StoreTab.PRICING -> "Owner Pricing Studio"
                                             activeTab == StoreTab.REFER -> "Refer & Earn Rewards"
                                             isAdmin -> "All Customer Orders & Profit"
@@ -376,8 +383,13 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                             NavigationBarItem(
                                 selected = activeTab == StoreTab.SHOP,
                                 onClick = { viewModel.selectTab(StoreTab.SHOP) },
-                                icon = { Icon(Icons.Rounded.ShoppingBag, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_shop)) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (activeTab == StoreTab.SHOP) Icons.Rounded.Home else Icons.Outlined.Home,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.tab_shop), fontSize = 10.sp, maxLines = 1, softWrap = false) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = PlumPrimary,
                                     selectedTextColor = PlumPrimary,
@@ -385,12 +397,29 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                 ),
                                 modifier = Modifier.testTag("nav_shop")
                             )
+                            NavigationBarItem(
+                                selected = activeTab == StoreTab.CATEGORIES,
+                                onClick = { viewModel.selectTab(StoreTab.CATEGORIES) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (activeTab == StoreTab.CATEGORIES) Icons.Rounded.GridView else Icons.Outlined.GridView,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.tab_categories), fontSize = 10.sp, maxLines = 1, softWrap = false) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = PlumPrimary,
+                                    selectedTextColor = PlumPrimary,
+                                    indicatorColor = MagentaSoft
+                                ),
+                                modifier = Modifier.testTag("nav_categories")
+                            )
                             if (isAdmin) {
                                 NavigationBarItem(
                                     selected = activeTab == StoreTab.PRICING,
                                     onClick = { viewModel.selectTab(StoreTab.PRICING) },
                                     icon = { Icon(Icons.Rounded.LocalOffer, contentDescription = null) },
-                                    label = { Text(stringResource(R.string.tab_pricing)) },
+                                    label = { Text(stringResource(R.string.tab_pricing), fontSize = 10.sp, maxLines = 1, softWrap = false) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = PlumPrimary,
                                         selectedTextColor = PlumPrimary,
@@ -399,30 +428,6 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                     modifier = Modifier.testTag("nav_pricing")
                                 )
                             }
-                            NavigationBarItem(
-                                selected = activeTab == StoreTab.ORDERS,
-                                onClick = { viewModel.selectTab(StoreTab.ORDERS) },
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (newOrdersCount > 0) {
-                                                Badge(containerColor = DangerRed, contentColor = Color.White) {
-                                                    Text(newOrdersCount.toString())
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null)
-                                    }
-                                },
-                                label = { Text(if (isAdmin) stringResource(R.string.tab_orders) else "My Orders", maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = PlumPrimary,
-                                    selectedTextColor = PlumPrimary,
-                                    indicatorColor = MagentaSoft
-                                ),
-                                modifier = Modifier.testTag("nav_orders")
-                            )
                             NavigationBarItem(
                                 selected = activeTab == StoreTab.REFER,
                                 onClick = { viewModel.selectTab(StoreTab.REFER) },
@@ -439,13 +444,40 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                         Icon(Icons.Rounded.CardGiftcard, contentDescription = null)
                                     }
                                 },
-                                label = { Text(stringResource(R.string.tab_refer), maxLines = 1) },
+                                label = { Text(stringResource(R.string.tab_refer), fontSize = 10.sp, maxLines = 1, softWrap = false) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = PlumPrimary,
                                     selectedTextColor = PlumPrimary,
                                     indicatorColor = MagentaSoft
                                 ),
                                 modifier = Modifier.testTag("nav_refer")
+                            )
+                            NavigationBarItem(
+                                selected = activeTab == StoreTab.ORDERS,
+                                onClick = { viewModel.selectTab(StoreTab.ORDERS) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (newOrdersCount > 0) {
+                                                Badge(containerColor = DangerRed, contentColor = Color.White) {
+                                                    Text(newOrdersCount.toString())
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (activeTab == StoreTab.ORDERS) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2,
+                                            contentDescription = null
+                                        )
+                                    }
+                                },
+                                label = { Text(if (isAdmin) stringResource(R.string.tab_orders) else "My Orders", fontSize = 10.sp, maxLines = 1, softWrap = false) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = PlumPrimary,
+                                    selectedTextColor = PlumPrimary,
+                                    indicatorColor = MagentaSoft
+                                ),
+                                modifier = Modifier.testTag("nav_orders")
                             )
                         }
                     }
@@ -474,6 +506,13 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                         showProductEditor = true
                                     }
                                 }
+                            )
+
+                            StoreTab.CATEGORIES -> CategoriesScreen(
+                                products = products,
+                                onBrowseCategory = viewModel::browseCategory,
+                                onAddToCart = viewModel::addToCart,
+                                onBackToShop = { viewModel.selectTab(StoreTab.SHOP) }
                             )
 
                             StoreTab.PRICING -> if (isAdmin) {

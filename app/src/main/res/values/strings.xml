@@ -3,8 +3,9 @@
     <string name="sign_in_title">MarginMart Studio</string>
     <string name="sign_in_subtitle">Sign in with Google to manage your reseller catalog, set your custom selling prices, and track customer orders.</string>
     <string name="sign_in_button">Sign in with Google</string>
-    <string name="tab_shop">Shop</string>
-    <string name="tab_pricing">My Pricing</string>
+    <string name="tab_shop">Home</string>
+    <string name="tab_categories">Categories</string>
+    <string name="tab_pricing">Pricing</string>
     <string name="tab_orders">Orders</string>
     <string name="tab_refer">Refer</string>
     <string name="add_product">Add Product</string>

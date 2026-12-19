@@ -39,7 +39,7 @@ sealed interface UiState<out T> {
 }
 
 enum class StoreTab {
-    SHOP, PRICING, ORDERS, REFER
+    SHOP, CATEGORIES, PRICING, ORDERS, REFER
 }
 
 class StoreViewModel(
@@ -241,6 +241,12 @@ class StoreViewModel(
 
     fun selectCategory(category: ProductCategory?) {
         _selectedCategory.value = category
+    }
+
+    fun browseCategory(category: ProductCategory?, keyword: String = "") {
+        _selectedCategory.value = category
+        _searchQuery.value = keyword
+        _activeTab.value = StoreTab.SHOP
     }
 
     fun selectOrderFilter(status: OrderStatus?) {

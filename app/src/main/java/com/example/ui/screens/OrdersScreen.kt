@@ -22,8 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -192,7 +192,7 @@ fun OrdersScreen(
                             .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = PlumPrimary, modifier = Modifier.size(40.dp))
+                        Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = PlumPrimary, modifier = Modifier.size(40.dp))
                         Spacer(modifier = Modifier.height(10.dp))
                         Text("No Orders Yet", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = InkPrimary)
                         Spacer(modifier = Modifier.height(4.dp))
