@@ -13,6 +13,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -43,6 +44,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare debug keystore
         env:
@@ -52,7 +55,7 @@ jobs:
             if [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
             elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
             else
               echo "Generating temporary CI debug keystore..."
               keytool -genkeypair -v \
@@ -69,11 +72,22 @@ jobs:
           echo "Debug keystore SHA-1 (for Firebase Google Sign-In):"
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA-1:" || true
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Check optional config files
+        run: |
+          test -f .env.example || touch .env.example
+          if [ ! -f app/google-services.json ]; then
+            echo "::warning::app/google-services.json is missing; APK will build, but Google Sign-In/Firestore require it at runtime."
+          fi
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon
+          else
+            echo "gradlew not found; using Gradle from setup-gradle..."
+            gradle :app:assembleDebug --no-daemon
+          fi
 
       - name: Upload MarginMart APK
         uses: actions/upload-artifact@v4
