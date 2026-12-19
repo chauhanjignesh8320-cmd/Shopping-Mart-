@@ -238,7 +238,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
     )
 
     LaunchedEffect(firebaseUser.uid, isAdmin) {
-        viewModel.initializeStoreIfNeeded(firebaseUser)
+        viewModel.initializeStoreIfNeeded(context, firebaseUser)
     }
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()

@@ -71,6 +71,58 @@ class StoreRepository(
         }
     }
 
+    suspend fun ensureFeaturedPoloSeeded(context: Context, isAdmin: Boolean): Result<Boolean> {
+        if (!isAdmin) return Result.success(false)
+        val prefs = context.applicationContext.getSharedPreferences(SEED_PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_POLO_V1_SEEDED, false)) return Result.success(false)
+
+        val prodRef = db.collection("products").document(FEATURED_POLO_ID)
+        val costRef = db.collection("productCosts").document(FEATURED_POLO_ID)
+        return try {
+            val uid = requireUserId()
+            val existing = prodRef.get().await()
+            if (existing.exists()) {
+                prefs.edit().putBoolean(KEY_POLO_V1_SEEDED, true).apply()
+                return Result.success(false)
+            }
+
+            val dataUri = withContext(Dispatchers.IO) {
+                context.resources.openRawResource(R.drawable.prod_premium_polo_tshirt).use { input ->
+                    val bytes = input.readBytes()
+                    "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                }
+            }.take(240_000)
+
+            val product = StoreProduct(
+                ownerUid = uid,
+                name = "Premium Polo T-Shirt (Red)",
+                description = FEATURED_POLO_DESCRIPTION,
+                category = ProductCategory.FASHION.name,
+                sellingPrice = 399.0,
+                stockQty = 25L,
+                imageUri = dataUri,
+                active = true
+            )
+            val cost = ProductCost(
+                ownerUid = uid,
+                supplierSource = "Set wholesale cost",
+                supplierPrice = 0.0
+            )
+            val batch = db.batch()
+            batch.set(prodRef, product.toCreateMap())
+            batch.set(costRef, cost.toWriteMap())
+            batch.commit().await()
+
+            prefs.edit().putBoolean(KEY_POLO_V1_SEEDED, true).apply()
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, prodRef.path)
+            Result.failure(e)
+        }
+    }
+
     fun observeSharedStoreProfile(): Flow<StoreProfile?> = flow {
         val path = "stores/$STORE_DOC_ID"
         emitAll(
@@ -664,5 +716,17 @@ class StoreRepository(
             handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
+    }
+
+    companion object {
+        private const val SEED_PREFS_NAME = "marginmart_seed_prefs"
+        private const val KEY_POLO_V1_SEEDED = "polo_tshirt_v1_seeded"
+        private const val FEATURED_POLO_ID = "prod_premium_polo_tshirt_red"
+        private const val FEATURED_POLO_DESCRIPTION =
+            "Stylish Red Premium Polo T-Shirt with contrast black tipped collar and sleeves.\n" +
+                "• Premium quality fabric — soft & comfortable\n" +
+                "• Breathable & lightweight for everyday wear\n" +
+                "• Durable & long lasting stitching\n" +
+                "• Comfort fit • Best quality • Fast delivery • Easy return"
     }
 }

@@ -184,6 +184,7 @@ fun ShopTabScreen(
     onGoToAddProduct: () -> Unit
 ) {
     val context = LocalContext.current
+    var selectedProduct by remember { mutableStateOf<StoreProduct?>(null) }
     val activeProducts = remember(products, searchQuery, selectedCategory) {
         products
             .filter { it.active }
@@ -389,6 +390,7 @@ fun ShopTabScreen(
                             rows[rowIdx].forEach { product ->
                                 StorefrontProductCard(
                                     product = product,
+                                    onClick = { selectedProduct = product },
                                     onAddToCart = { onAddToCart(product) },
                                     onShare = {
                                         val shareText = "${product.name} - Only ${formatRupees(product.sellingPrice)} at ${profile.storeName}!\n${product.description}"
@@ -466,17 +468,40 @@ fun ShopTabScreen(
             }
         }
     }
+
+    val detailProduct = selectedProduct
+    if (detailProduct != null) {
+        ProductDetailSheet(
+            product = detailProduct,
+            storeName = profile.storeName,
+            onAddToCart = {
+                onAddToCart(detailProduct)
+                selectedProduct = null
+            },
+            onShare = {
+                val shareText = "${detailProduct.name} - Only ${formatRupees(detailProduct.sellingPrice)} at ${profile.storeName}!\n${detailProduct.description}"
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                context.startActivity(Intent.createChooser(intent, "Share Product Offer"))
+            },
+            onDismiss = { selectedProduct = null }
+        )
+    }
 }
 
 @Composable
 private fun StorefrontProductCard(
     product: StoreProduct,
+    onClick: () -> Unit,
     onAddToCart: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val category = ProductCategory.fromRaw(product.category)
     Card(
+        onClick = onClick,
         modifier = modifier.testTag("shop_product_card_${product.id}"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = CardWhite),
@@ -522,6 +547,17 @@ private fun StorefrontProductCard(
                     overflow = TextOverflow.Ellipsis,
                     minLines = 2
                 )
+                if (product.description.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = product.description.replace('\n', ' '),
+                        color = InkSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = formatRupees(product.sellingPrice),
@@ -552,6 +588,149 @@ private fun StorefrontProductCard(
                     Text("Order / Cart", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductDetailSheet(
+    product: StoreProduct,
+    storeName: String,
+    onAddToCart: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val category = ProductCategory.fromRaw(product.category)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CardWhite
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.05f)
+                    .clip(RoundedCornerShape(18.dp))
+            ) {
+                ProductThumbnail(
+                    imageUri = product.imageUri,
+                    category = category,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Surface(
+                    color = PlumDeep.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = category.displayName,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = product.name,
+                color = InkPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 20.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = formatRupees(product.sellingPrice),
+                    color = PlumDeep,
+                    fontFamily = SpaceGroteskMono,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 26.sp
+                )
+                Surface(
+                    color = if (product.stockQty > 0) ProfitEmeraldBg else SoftSurface,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = if (product.stockQty > 0) "In Stock (${product.stockQty})" else "Out of Stock",
+                        color = if (product.stockQty > 0) ProfitEmerald else InkSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Surface(
+                color = SoftSurface,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "PRODUCT DETAILS • $storeName",
+                        color = InkSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = product.description.ifBlank { "Quality product available for instant delivery." },
+                        color = InkPrimary,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IconButton(
+                    onClick = onShare,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MagentaSoft)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Share product",
+                        tint = PlumPrimary
+                    )
+                }
+                Button(
+                    onClick = onAddToCart,
+                    enabled = product.stockQty > 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("detail_add_to_cart_${product.id}")
+                ) {
+                    Icon(Icons.Rounded.AddShoppingCart, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Order / Add (${formatRupees(product.sellingPrice)})", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            Spacer(modifier = Modifier.height(22.dp))
         }
     }
 }

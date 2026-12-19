@@ -212,13 +212,20 @@ class StoreViewModel(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    fun initializeStoreIfNeeded(user: FirebaseUser) {
+    fun initializeStoreIfNeeded(context: Context, user: FirebaseUser) {
         viewModelScope.launch {
             repository.ensureUserWalletExists(user)
                 .onFailure { Log.w(TAG, "Failed to initialize user wallet", it) }
             if (isAdmin) {
                 repository.ensureSharedStoreExists(user, isAdmin = true)
                     .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to initialize store" }
+                repository.ensureFeaturedPoloSeeded(context, isAdmin = true)
+                    .onSuccess { seeded ->
+                        if (seeded) {
+                            _toastMessage.value = "Premium Polo T-Shirt (₹399) added to your store!"
+                        }
+                    }
+                    .onFailure { Log.w(TAG, "Failed to seed featured polo shirt", it) }
             }
         }
     }
