@@ -129,8 +129,31 @@ class StoreViewModel(
         initialValue = emptyList()
     )
 
+    private var initialOrdersLoaded = false
+    private val seenOrderIds = mutableSetOf<String>()
+    private val _latestNewOrderAlert = MutableStateFlow<StoreOrder?>(null)
+    val latestNewOrderAlert: StateFlow<StoreOrder?> = _latestNewOrderAlert.asStateFlow()
+
     val ordersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeOrders(currentUserId, isAdmin)
-        .map<List<StoreOrder>, UiState<List<StoreOrder>>> { UiState.Success(it) }
+        .map<List<StoreOrder>, UiState<List<StoreOrder>>> { orders ->
+            if (isAdmin) {
+                if (!initialOrdersLoaded) {
+                    orders.forEach { if (it.id.isNotBlank()) seenOrderIds.add(it.id) }
+                    initialOrdersLoaded = true
+                } else {
+                    val freshOrder = orders.firstOrNull {
+                        it.id.isNotBlank() &&
+                            !seenOrderIds.contains(it.id) &&
+                            it.status == OrderStatus.NEW.name
+                    }
+                    orders.forEach { if (it.id.isNotBlank()) seenOrderIds.add(it.id) }
+                    if (freshOrder != null) {
+                        _latestNewOrderAlert.value = freshOrder
+                    }
+                }
+            }
+            UiState.Success(orders)
+        }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -251,6 +274,10 @@ class StoreViewModel(
 
     fun selectOrderFilter(status: OrderStatus?) {
         _selectedOrderFilter.value = status
+    }
+
+    fun dismissNewOrderAlert() {
+        _latestNewOrderAlert.value = null
     }
 
     fun clearToast() {

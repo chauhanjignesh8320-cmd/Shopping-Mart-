@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +78,8 @@ import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldBg
 import com.example.ui.theme.SoftSurface
 import com.example.ui.theme.SpaceGroteskMono
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @Composable
 fun OrdersScreen(
@@ -260,6 +263,18 @@ fun OrdersScreen(
                             }
                         }
 
+                        val formattedTime = remember(order.createdAt) {
+                            order.createdAt?.toDate()?.let { date ->
+                                SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("en", "IN")).format(date)
+                            } ?: "Just now"
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Ordered: $formattedTime",
+                            fontSize = 11.sp,
+                            color = InkSecondary
+                        )
+
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(order.itemSummary, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = InkPrimary)
                         Spacer(modifier = Modifier.height(8.dp))
@@ -355,16 +370,45 @@ fun OrdersScreen(
                             }
                         }
 
-                        if (isAdmin && status != OrderStatus.DELIVERED && status != OrderStatus.CANCELLED) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val shareBody = buildString {
+                                        appendLine("Order #${order.orderNumber} (${status.label})")
+                                        appendLine("Items: ${order.itemSummary}")
+                                        appendLine("Customer: ${order.customerName}")
+                                        appendLine("Mobile: ${order.customerPhone}")
+                                        appendLine("Address: ${order.deliveryAddress}")
+                                        appendLine("Payment: ${payment.label}")
+                                        append("Total: ${formatRupees(order.sellingTotal)}")
+                                        if (isAdmin) {
+                                            append("\nProfit: +${formatRupees(orderProfit)}")
+                                        }
+                                    }
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Order Details"))
+                                },
+                                border = BorderStroke(1.dp, BorderWarm),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("share_order_${order.id}")
                             ) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share order details", modifier = Modifier.size(15.dp), tint = PlumPrimary)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Share", fontSize = 12.sp, color = PlumPrimary, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (isAdmin && status != OrderStatus.DELIVERED && status != OrderStatus.CANCELLED) {
                                 val nextAction = when (status) {
-                                    OrderStatus.NEW -> OrderStatus.CONFIRMED to "Confirm Order"
-                                    OrderStatus.CONFIRMED -> OrderStatus.SHIPPED to "Mark Shipped"
-                                    OrderStatus.SHIPPED -> OrderStatus.DELIVERED to "Mark Delivered"
+                                    OrderStatus.NEW -> OrderStatus.CONFIRMED to "Confirm"
+                                    OrderStatus.CONFIRMED -> OrderStatus.SHIPPED to "Ship"
+                                    OrderStatus.SHIPPED -> OrderStatus.DELIVERED to "Deliver"
                                     OrderStatus.DELIVERED, OrderStatus.CANCELLED -> null
                                 }
                                 if (nextAction != null) {
@@ -372,7 +416,8 @@ fun OrdersScreen(
                                         onClick = { onUpdateStatus(order.id, nextAction.first) },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary),
-                                        shape = RoundedCornerShape(10.dp)
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                                     ) {
                                         Text(nextAction.second, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
@@ -381,7 +426,8 @@ fun OrdersScreen(
                                     onClick = { onUpdateStatus(order.id, OrderStatus.CANCELLED) },
                                     border = BorderStroke(1.dp, DangerRed),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Text("Cancel", fontSize = 12.sp)
                                 }

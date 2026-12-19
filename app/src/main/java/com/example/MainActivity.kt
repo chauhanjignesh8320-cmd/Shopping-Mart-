@@ -1,11 +1,22 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,9 +37,13 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -39,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -65,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,14 +92,18 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.ADMIN_OWNER_EMAIL
 import com.example.data.AdminProductItem
 import com.example.data.OrderStatus
+import com.example.data.PaymentMethod
 import com.example.data.ProductCategory
 import com.example.data.ReferralStatus
+import com.example.data.StoreOrder
 import com.example.data.StoreRepository
+import com.example.data.calculateOrderProfit
 import com.example.ui.StoreTab
 import com.example.ui.StoreViewModel
 import com.example.ui.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
+import com.example.ui.notifications.OrderNotifier
 import com.example.ui.screens.CartCheckoutSheet
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.OrdersScreen
@@ -90,6 +112,8 @@ import com.example.ui.screens.ProductEditorSheet
 import com.example.ui.screens.ReferEarnScreen
 import com.example.ui.screens.ShopTabScreen
 import com.example.ui.screens.StoreSettingsDialog
+import com.example.ui.screens.formatRupees
+import com.example.ui.theme.BorderWarm
 import com.example.ui.theme.CardWhite
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.InkPrimary
@@ -98,6 +122,10 @@ import com.example.ui.theme.MagentaSoft
 import com.example.ui.theme.MarginMartTheme
 import com.example.ui.theme.PlumDeep
 import com.example.ui.theme.PlumPrimary
+import com.example.ui.theme.ProfitEmerald
+import com.example.ui.theme.ProfitEmeraldBg
+import com.example.ui.theme.SoftSurface
+import com.example.ui.theme.SpaceGroteskMono
 import com.example.ui.theme.WarmIvoryBg
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -107,19 +135,37 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
+    private var openOrdersRequested by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OrderNotifier.ensureChannel(this)
+        openOrdersRequested = intent?.getBooleanExtra(OrderNotifier.EXTRA_OPEN_ORDERS, false) == true
         enableEdgeToEdge()
         setContent {
             MarginMartTheme {
-                AppContent()
+                AppContent(
+                    openOrdersFromNotification = openOrdersRequested,
+                    onHandledNotificationNav = { openOrdersRequested = false }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(OrderNotifier.EXTRA_OPEN_ORDERS, false)) {
+            openOrdersRequested = true
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    openOrdersFromNotification: Boolean = false,
+    onHandledNotificationNav: () -> Unit = {}
+) {
     val context = LocalContext.current
     val firebaseAuth = remember(context) {
         try {
@@ -151,7 +197,11 @@ fun AppContent() {
         AuthScreen(onAuthSuccess = { currentUser = firebaseAuth.currentUser })
     } else {
         key(user.uid) {
-            AuthenticatedStoreApp(firebaseUser = user)
+            AuthenticatedStoreApp(
+                firebaseUser = user,
+                openOrdersFromNotification = openOrdersFromNotification,
+                onHandledNotificationNav = onHandledNotificationNav
+            )
         }
     }
 }
@@ -217,7 +267,11 @@ private fun FirebaseConfigMissingScreen() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
+fun AuthenticatedStoreApp(
+    firebaseUser: FirebaseUser,
+    openOrdersFromNotification: Boolean = false,
+    onHandledNotificationNav: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
@@ -255,12 +309,44 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
     val wallet by viewModel.walletState.collectAsStateWithLifecycle()
     val myReferralClaim by viewModel.myReferralState.collectAsStateWithLifecycle()
     val allReferrals by viewModel.allReferralsState.collectAsStateWithLifecycle()
+    val latestNewOrderAlert by viewModel.latestNewOrderAlert.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val selectedOrderFilter by viewModel.selectedOrderFilter.collectAsStateWithLifecycle()
     val cart by viewModel.cart.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Gracefully continue with in-app popup alert if denied */ }
+
+    LaunchedEffect(isAdmin) {
+        if (isAdmin && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(openOrdersFromNotification) {
+        if (openOrdersFromNotification) {
+            viewModel.selectTab(StoreTab.ORDERS)
+            onHandledNotificationNav()
+        }
+    }
+
+    LaunchedEffect(latestNewOrderAlert?.id, isAdmin) {
+        val alertOrder = latestNewOrderAlert
+        if (isAdmin && alertOrder != null) {
+            val profit = calculateOrderProfit(alertOrder, productCosts)
+            OrderNotifier.showNewOrderNotification(context, alertOrder, profit)
+        }
+    }
 
     var showCartSheet by remember { mutableStateOf(false) }
     var showProductEditor by remember { mutableStateOf(false) }
@@ -636,7 +722,165 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                         onDismiss = { showSettingsDialog = false }
                     )
                 }
+                val newOrderAlert = latestNewOrderAlert
+                if (isAdmin && newOrderAlert != null) {
+                    val alertProfit = remember(newOrderAlert, productCosts) {
+                        calculateOrderProfit(newOrderAlert, productCosts)
+                    }
+                    NewOrderAlertDialog(
+                        order = newOrderAlert,
+                        orderProfit = alertProfit,
+                        onCallCustomer = {
+                            val dialIntent = Intent(Intent.ACTION_DIAL).apply {
+                                data = Uri.parse("tel:${newOrderAlert.customerPhone}")
+                            }
+                            context.startActivity(dialIntent)
+                        },
+                        onConfirmOrder = {
+                            viewModel.updateOrderStatus(newOrderAlert.id, OrderStatus.CONFIRMED)
+                            viewModel.dismissNewOrderAlert()
+                            viewModel.selectTab(StoreTab.ORDERS)
+                        },
+                        onViewOrders = {
+                            viewModel.dismissNewOrderAlert()
+                            viewModel.selectTab(StoreTab.ORDERS)
+                        },
+                        onDismiss = viewModel::dismissNewOrderAlert
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun NewOrderAlertDialog(
+    order: StoreOrder,
+    orderProfit: Double,
+    onCallCustomer: () -> Unit,
+    onConfirmOrder: () -> Unit,
+    onViewOrders: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val paymentLabel = PaymentMethod.fromRaw(order.paymentMethod).label
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardWhite,
+        shape = RoundedCornerShape(22.dp),
+        icon = {
+            Surface(
+                color = ProfitEmeraldBg,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = "New order received",
+                    tint = ProfitEmerald,
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .size(28.dp)
+                )
+            }
+        },
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "New Order Received!",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 19.sp,
+                    color = PlumDeep
+                )
+                Text(
+                    text = "#${order.orderNumber} • $paymentLabel",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = SpaceGroteskMono,
+                    color = InkSecondary
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = SoftSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderWarm),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(order.itemSummary, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkPrimary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Total: ${formatRupees(order.sellingTotal)}",
+                                fontFamily = SpaceGroteskMono,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = PlumDeep
+                            )
+                            Text(
+                                text = "Profit: +${formatRupees(orderProfit)}",
+                                fontFamily = SpaceGroteskMono,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = ProfitEmerald
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    color = SoftSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderWarm),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(order.customerName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkPrimary)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clickable(onClick = onCallCustomer)
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Rounded.Phone, contentDescription = "Call customer", tint = ProfitEmerald, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${order.customerPhone} (Tap to Call)",
+                                color = ProfitEmerald,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = SpaceGroteskMono,
+                                fontSize = 13.sp
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = PlumPrimary, modifier = Modifier.padding(top = 1.dp).size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(order.deliveryAddress, color = InkSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmOrder,
+                colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("alert_confirm_order_button")
+            ) {
+                Text("Confirm Order", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onViewOrders,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("alert_view_orders_button")
+            ) {
+                Text("View Orders")
+            }
+        }
+    )
 }
