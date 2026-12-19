@@ -40,6 +40,7 @@ service cloud.firestore {
              data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
              data.ownerEmail is string && data.ownerEmail == 'chauhanjignesh8320@gmail.com' &&
              data.phone is string && data.phone.size() <= 20 &&
+             (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 80)) &&
              data.defaultMarginPercent is int && data.defaultMarginPercent >= 0 && data.defaultMarginPercent <= 500 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -123,7 +124,7 @@ service cloud.firestore {
                          'defaultMarginPercent', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'storeName', 'ownerName', 'ownerEmail', 'phone',
+                         'storeName', 'ownerName', 'ownerEmail', 'phone', 'upiId',
                          'defaultMarginPercent', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidStoreProfile(incoming());
@@ -134,7 +135,7 @@ service cloud.firestore {
                        incoming().ownerEmail == existing().ownerEmail &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'storeName', 'ownerName', 'phone', 'defaultMarginPercent', 'updatedAt'
+                         'storeName', 'ownerName', 'phone', 'upiId', 'defaultMarginPercent', 'updatedAt'
                        ]);
 
       allow delete: if false;

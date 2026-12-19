@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Base64
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +39,7 @@ import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalOffer
@@ -743,12 +749,15 @@ private fun ProductDetailSheet(
 @Composable
 fun CartCheckoutSheet(
     cart: List<CartItem>,
+    storeName: String = "MarginMart",
+    storeUpiId: String = "",
     defaultCustomerName: String = "",
     rewardPoints: Long = 0L,
     onUpdateQty: (String, Int) -> Unit,
     onPlaceOrder: (customerName: String, phone: String, address: String, paymentMethod: PaymentMethod, onSuccess: (String) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var customerName by remember { mutableStateOf(defaultCustomerName.take(60)) }
     var customerPhone by remember { mutableStateOf("") }
@@ -756,6 +765,7 @@ fun CartCheckoutSheet(
     var landmark by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var pincode by remember { mutableStateOf("") }
+    var upiRef by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.COD) }
     var placedOrderNum by remember { mutableStateOf<String?>(null) }
     var attemptedSubmit by remember { mutableStateOf(false) }
@@ -779,6 +789,10 @@ fun CartCheckoutSheet(
         append(city.trim())
         append(" - ")
         append(pincode.trim())
+        if (paymentMethod == PaymentMethod.UPI_REF && upiRef.trim().isNotEmpty()) {
+            append(" | UTR: ")
+            append(upiRef.trim().take(24))
+        }
     }.take(250)
 
     ModalBottomSheet(
@@ -969,6 +983,103 @@ fun CartCheckoutSheet(
                                 selectedLabelColor = Color.White
                             )
                         )
+                    }
+                }
+
+                if (paymentMethod == PaymentMethod.UPI_REF) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val cleanUpi = storeUpiId.trim()
+                    Surface(
+                        color = if (cleanUpi.isNotEmpty()) MagentaSoft else SoftSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (cleanUpi.isNotEmpty()) PlumPrimary.copy(alpha = 0.45f) else BorderWarm),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("upi_payment_box")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (cleanUpi.isNotEmpty()) {
+                                Text(
+                                    text = "PAY DIRECTLY TO STORE UPI ID",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = PlumDeep
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = cleanUpi,
+                                        fontFamily = SpaceGroteskMono,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = InkPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("Store UPI ID", cleanUpi))
+                                            Toast.makeText(context, "UPI ID copied!", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy UPI ID",
+                                            tint = PlumPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        val amountStr = String.format(Locale.US, "%.2f", sellingTotal)
+                                        val upiUri = Uri.parse("upi://pay").buildUpon()
+                                            .appendQueryParameter("pa", cleanUpi)
+                                            .appendQueryParameter("pn", storeName.ifBlank { "MarginMart" })
+                                            .appendQueryParameter("am", amountStr)
+                                            .appendQueryParameter("cu", "INR")
+                                            .appendQueryParameter("tn", "Order payment at $storeName")
+                                            .build()
+                                        val upiIntent = Intent(Intent.ACTION_VIEW, upiUri)
+                                        try {
+                                            context.startActivity(Intent.createChooser(upiIntent, "Pay with UPI App"))
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "No UPI app found. Copy UPI ID and pay from GPay/PhonePe.", Toast.LENGTH_LONG).show()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .testTag("pay_via_upi_button")
+                                ) {
+                                    Text("Pay ${formatRupees(sellingTotal)} via GPay / PhonePe", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                                OutlinedTextField(
+                                    value = upiRef,
+                                    onValueChange = { raw -> upiRef = raw.filter { it.isLetterOrDigit() }.take(24) },
+                                    label = { Text("UPI Ref / UTR No. (after payment, optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("upi_utr_input")
+                                )
+                            } else {
+                                Text(
+                                    text = "Store owner hasn't added a UPI ID yet. Please select Cash on Delivery (COD) or contact the store.",
+                                    color = InkSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
                     }
                 }
 

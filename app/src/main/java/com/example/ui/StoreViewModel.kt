@@ -445,6 +445,7 @@ class StoreViewModel(
         storeName: String,
         ownerName: String,
         phone: String,
+        upiId: String,
         defaultMarginPercent: Long,
         onSuccess: () -> Unit
     ) {
@@ -454,6 +455,7 @@ class StoreViewModel(
                 storeName = storeName,
                 ownerName = ownerName,
                 phone = phone,
+                upiId = upiId,
                 defaultMarginPercent = defaultMarginPercent
             ).onSuccess {
                 _toastMessage.value = "Store settings saved"

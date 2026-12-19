@@ -74,6 +74,7 @@ data class StoreProfile(
     val ownerName: String = "MarginMart Owner",
     val ownerEmail: String = ADMIN_OWNER_EMAIL,
     val phone: String = "",
+    val upiId: String = "",
     val defaultMarginPercent: Long = 25L,
     @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
     @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null
@@ -83,6 +84,7 @@ data class StoreProfile(
         "ownerName" to ownerName.trim().take(60).ifBlank { "Store Owner" },
         "ownerEmail" to ADMIN_OWNER_EMAIL,
         "phone" to phone.trim().take(20),
+        "upiId" to upiId.trim().take(80),
         "defaultMarginPercent" to defaultMarginPercent.coerceIn(0L, 500L),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()

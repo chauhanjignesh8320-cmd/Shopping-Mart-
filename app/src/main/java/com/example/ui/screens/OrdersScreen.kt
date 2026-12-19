@@ -443,13 +443,14 @@ fun OrdersScreen(
 @Composable
 fun StoreSettingsDialog(
     profile: StoreProfile,
-    onSave: (storeName: String, ownerName: String, phone: String, defaultMargin: Long) -> Unit,
+    onSave: (storeName: String, ownerName: String, phone: String, upiId: String, defaultMargin: Long) -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var storeName by remember { mutableStateOf(profile.storeName) }
     var ownerName by remember { mutableStateOf(profile.ownerName) }
     var phone by remember { mutableStateOf(profile.phone) }
+    var upiId by remember { mutableStateOf(profile.upiId) }
     var defaultMargin by remember { mutableStateOf(profile.defaultMarginPercent.toString()) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -499,6 +500,17 @@ fun StoreSettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
+                    value = upiId,
+                    onValueChange = { upiId = it.trim().take(80) },
+                    label = { Text("Your UPI ID (GPay / PhonePe / Paytm)") },
+                    placeholder = { Text("e.g. 9876543210@ybl") },
+                    supportingText = { Text("Customers' online UPI payments go directly to this UPI ID.") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("store_upi_id_input")
+                )
+                OutlinedTextField(
                     value = defaultMargin,
                     onValueChange = { defaultMargin = it.filter { c -> c.isDigit() }.take(3) },
                     label = { Text("Default Profit Markup (%)") },
@@ -513,6 +525,7 @@ fun StoreSettingsDialog(
                             storeName,
                             ownerName,
                             phone,
+                            upiId,
                             defaultMargin.toLongOrNull() ?: 25L
                         )
                     },

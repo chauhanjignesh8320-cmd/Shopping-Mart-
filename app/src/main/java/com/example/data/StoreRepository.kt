@@ -226,6 +226,7 @@ class StoreRepository(
         storeName: String,
         ownerName: String,
         phone: String,
+        upiId: String,
         defaultMarginPercent: Long
     ): Result<Unit> {
         val docPath = "stores/$STORE_DOC_ID"
@@ -233,12 +234,14 @@ class StoreRepository(
             requireUserId()
             val docRef = db.collection("stores").document(STORE_DOC_ID)
             val snap = docRef.get().await()
+            val cleanUpi = upiId.trim().take(80)
             if (!snap.exists()) {
                 val profile = StoreProfile(
                     storeName = storeName.trim().take(60).ifBlank { "MarginMart" },
                     ownerName = ownerName.trim().take(60).ifBlank { "Store Owner" },
                     ownerEmail = ADMIN_OWNER_EMAIL,
                     phone = phone.trim().take(20),
+                    upiId = cleanUpi,
                     defaultMarginPercent = defaultMarginPercent.coerceIn(0L, 500L)
                 )
                 docRef.set(profile.toCreateMap()).await()
@@ -248,6 +251,7 @@ class StoreRepository(
                         "storeName" to storeName.trim().take(60).ifBlank { "MarginMart" },
                         "ownerName" to ownerName.trim().take(60).ifBlank { "Store Owner" },
                         "phone" to phone.trim().take(20),
+                        "upiId" to cleanUpi,
                         "defaultMarginPercent" to defaultMarginPercent.coerceIn(0L, 500L),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )

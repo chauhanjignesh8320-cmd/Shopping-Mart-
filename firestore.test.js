@@ -132,6 +132,12 @@ test("Admin can manage store, products, and private product costs", async () => 
   const past = new Date(Date.now() - 10000);
 
   await assertSucceeds(admin.collection("stores").doc("main").set(validStoreProfile(past)));
+  await assertSucceeds(
+    admin.collection("stores").doc("main").update({
+      upiId: "marginmart@ybl",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
   await assertSucceeds(admin.collection("products").doc("prod_1").set(validProduct(ADMIN_UID, past)));
   await assertSucceeds(admin.collection("productCosts").doc("prod_1").set(validCost(ADMIN_UID, past)));
   await assertSucceeds(
@@ -165,6 +171,7 @@ test("Customers can browse shared store and products, but cannot read private co
   await assertFails(customer.collection("products").doc("prod_1").update({ sellingPrice: 1.0, updatedAt: new Date(Date.now() - 500) }));
   await assertFails(customer.collection("products").doc("prod_1").delete());
   await assertFails(customer.collection("stores").doc("main").update({ storeName: "Hacked", updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(customer.collection("stores").doc("main").update({ upiId: "scammer@ybl", updatedAt: new Date(Date.now() - 500) }));
 });
 
 test("Customers can place NEW orders and read only their own; admin reads all and advances status", async () => {

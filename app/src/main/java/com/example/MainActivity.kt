@@ -675,6 +675,8 @@ fun AuthenticatedStoreApp(
                 if (showCartSheet) {
                     CartCheckoutSheet(
                         cart = cart,
+                        storeName = profile.storeName,
+                        storeUpiId = profile.upiId,
                         defaultCustomerName = firebaseUser.displayName?.trim().orEmpty(),
                         rewardPoints = wallet?.rewardPoints ?: 0L,
                         onUpdateQty = viewModel::updateCartQuantity,
@@ -710,8 +712,8 @@ fun AuthenticatedStoreApp(
                 if (showSettingsDialog && isAdmin) {
                     StoreSettingsDialog(
                         profile = profile,
-                        onSave = { sName, oName, ph, margin ->
-                            viewModel.updateStoreSettings(sName, oName, ph, margin) {
+                        onSave = { sName, oName, ph, upi, margin ->
+                            viewModel.updateStoreSettings(sName, oName, ph, upi, margin) {
                                 showSettingsDialog = false
                             }
                         },
