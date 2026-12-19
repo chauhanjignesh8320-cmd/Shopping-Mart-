@@ -21,14 +21,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'chauhanjignesh8320@gmail.com' &&
+             request.auth.token.email_verified == true;
     }
 
     function isValidStoreProfile(data) {
-      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
-             data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 60 &&
+      return data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 60 &&
              data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             data.ownerEmail is string && data.ownerEmail == 'chauhanjignesh8320@gmail.com' &&
              data.phone is string && data.phone.size() <= 20 &&
              data.defaultMarginPercent is int && data.defaultMarginPercent >= 0 && data.defaultMarginPercent <= 500 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -36,135 +38,156 @@ service cloud.firestore {
     }
 
     function isValidStoreProduct(data) {
-      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+      return data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
              data.description is string && data.description.size() <= 500 &&
              data.category in ['FASHION', 'KITCHEN', 'BEAUTY', 'ELECTRONICS', 'HOME', 'ACCESSORIES'] &&
-             data.supplierSource is string && data.supplierSource.size() <= 80 &&
-             data.supplierPrice is number && data.supplierPrice >= 0 && data.supplierPrice <= 1000000 &&
              data.sellingPrice is number && data.sellingPrice >= 1 && data.sellingPrice <= 1000000 &&
              data.stockQty is int && data.stockQty >= 0 && data.stockQty <= 100000 &&
-             (!('imageUri' in data) || (data.imageUri is string && data.imageUri.size() <= 1000)) &&
+             (!('imageUri' in data) || (data.imageUri is string && data.imageUri.size() <= 240000)) &&
              data.active is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidProductCost(data) {
+      return data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+             data.supplierSource is string && data.supplierSource.size() <= 80 &&
+             data.supplierPrice is number && data.supplierPrice >= 0 && data.supplierPrice <= 1000000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidStoreOrder(data) {
-      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+      return data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
              data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 24 &&
              data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 60 &&
              data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 20 &&
              data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 250 &&
              data.paymentMethod in ['COD', 'UPI_REF'] &&
              data.itemSummary is string && data.itemSummary.size() >= 1 && data.itemSummary.size() <= 300 &&
+             data.lineItemsJson is string && data.lineItemsJson.size() >= 2 && data.lineItemsJson.size() <= 2000 &&
              data.totalItemsCount is int && data.totalItemsCount >= 1 && data.totalItemsCount <= 1000 &&
-             data.supplierTotal is number && data.supplierTotal >= 0 && data.supplierTotal <= 10000000 &&
              data.sellingTotal is number && data.sellingTotal >= 1 && data.sellingTotal <= 10000000 &&
-             data.profitTotal is number && data.profitTotal >= -1000000 && data.profitTotal <= 10000000 &&
              data.status in ['NEW', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED'] &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if isOwner(userId);
+    // Shared storefront settings: readable by any signed-in user, writable only by owner admin
+    match /stores/{storeId} {
+      allow get: if isSignedIn() && storeId == 'main';
+      allow list: if false;
 
-      allow create: if isOwner(userId) &&
-                       isValidId(userId) &&
+      allow create: if isAdmin() &&
+                       storeId == 'main' &&
                        incoming().keys().hasAll([
-                         'userId', 'storeName', 'ownerName', 'phone',
+                         'storeName', 'ownerName', 'ownerEmail', 'phone',
                          'defaultMarginPercent', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'storeName', 'ownerName', 'phone',
+                         'storeName', 'ownerName', 'ownerEmail', 'phone',
                          'defaultMarginPercent', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidStoreProfile(incoming());
 
-      allow update: if isOwner(userId) &&
-                       isValidId(userId) &&
+      allow update: if isAdmin() &&
+                       storeId == 'main' &&
                        isValidStoreProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
+                       incoming().ownerEmail == existing().ownerEmail &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'storeName', 'ownerName', 'phone', 'defaultMarginPercent', 'updatedAt'
                        ]);
 
-      allow delete: if isOwner(userId) && isValidId(userId);
+      allow delete: if false;
+    }
 
-      match /products/{productId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidId(productId);
-        allow list: if isOwner(userId);
+    // Public catalog (no wholesale supplier price exposed): readable by all signed-in users, writable only by admin
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId);
+      allow list: if isSignedIn();
 
-        allow create: if isOwner(userId) &&
-                         isValidId(userId) &&
-                         isValidId(productId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'name', 'description', 'category', 'supplierSource',
-                           'supplierPrice', 'sellingPrice', 'stockQty', 'active',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'name', 'description', 'category', 'supplierSource',
-                           'supplierPrice', 'sellingPrice', 'stockQty', 'imageUri', 'active',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidStoreProduct(incoming());
+      allow create: if isAdmin() &&
+                       isValidId(productId) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'name', 'description', 'category',
+                         'sellingPrice', 'stockQty', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'name', 'description', 'category',
+                         'sellingPrice', 'stockQty', 'imageUri', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidStoreProduct(incoming());
 
-        allow update: if isOwner(userId) &&
-                         isValidId(userId) &&
-                         isValidId(productId) &&
-                         isValidStoreProduct(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         (
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'description', 'category', 'supplierSource',
-                             'supplierPrice', 'sellingPrice', 'stockQty', 'imageUri', 'active', 'updatedAt'
-                           ])
-                         );
+      allow update: if isAdmin() &&
+                       isValidId(productId) &&
+                       isValidStoreProduct(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'description', 'category',
+                         'sellingPrice', 'stockQty', 'imageUri', 'active', 'updatedAt'
+                       ]);
 
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(productId);
-      }
+      allow delete: if isAdmin() && isValidId(productId);
+    }
 
-      match /orders/{orderId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidId(orderId);
-        allow list: if isOwner(userId);
+    // Private supplier costs: strictly admin only
+    match /productCosts/{productId} {
+      allow get: if isAdmin() && isValidId(productId);
+      allow list: if isAdmin();
 
-        allow create: if isOwner(userId) &&
-                         isValidId(userId) &&
-                         isValidId(orderId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'orderNumber', 'customerName', 'customerPhone',
-                           'deliveryAddress', 'paymentMethod', 'itemSummary',
-                           'totalItemsCount', 'supplierTotal', 'sellingTotal', 'profitTotal',
-                           'status', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'orderNumber', 'customerName', 'customerPhone',
-                           'deliveryAddress', 'paymentMethod', 'itemSummary',
-                           'totalItemsCount', 'supplierTotal', 'sellingTotal', 'profitTotal',
-                           'status', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().status == 'NEW' &&
-                         isValidStoreOrder(incoming());
+      allow create: if isAdmin() &&
+                       isValidId(productId) &&
+                       incoming().keys().hasAll(['ownerUid', 'supplierSource', 'supplierPrice', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'supplierSource', 'supplierPrice', 'updatedAt']) &&
+                       isValidProductCost(incoming());
 
-        allow update: if isOwner(userId) &&
-                         isValidId(userId) &&
-                         isValidId(orderId) &&
-                         isValidStoreOrder(incoming()) &&
-                         !(existing().status in ['DELIVERED', 'CANCELLED']) &&
-                         incoming().userId == existing().userId &&
-                         incoming().orderNumber == existing().orderNumber &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'status', 'updatedAt'
-                         ]);
+      allow update: if isAdmin() &&
+                       isValidId(productId) &&
+                       isValidProductCost(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'supplierSource', 'supplierPrice', 'updatedAt'
+                       ]);
 
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(orderId);
-      }
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Shared orders: any signed-in customer can create their own NEW order and read their own orders;
+    // store owner admin can read all orders and advance status until terminal state.
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().customerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().keys().hasAll([
+                         'customerUid', 'orderNumber', 'customerName', 'customerPhone',
+                         'deliveryAddress', 'paymentMethod', 'itemSummary', 'lineItemsJson',
+                         'totalItemsCount', 'sellingTotal', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'customerUid', 'orderNumber', 'customerName', 'customerPhone',
+                         'deliveryAddress', 'paymentMethod', 'itemSummary', 'lineItemsJson',
+                         'totalItemsCount', 'sellingTotal', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().customerUid == request.auth.uid &&
+                       incoming().status == 'NEW' &&
+                       isValidStoreOrder(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(orderId) &&
+                       isValidStoreOrder(incoming()) &&
+                       !(existing().status in ['DELIVERED', 'CANCELLED']) &&
+                       incoming().customerUid == existing().customerUid &&
+                       incoming().orderNumber == existing().orderNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(orderId);
     }
   }
 }

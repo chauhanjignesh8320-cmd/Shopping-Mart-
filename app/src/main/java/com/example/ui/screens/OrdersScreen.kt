@@ -22,8 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,9 +53,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.OrderStatus
 import com.example.data.PaymentMethod
+import com.example.data.ProductCost
 import com.example.data.StoreOrder
 import com.example.data.StoreProfile
-import com.example.ui.theme.AmberGold
+import com.example.data.calculateOrderProfit
 import com.example.ui.theme.AmberGoldBg
 import com.example.ui.theme.BorderWarm
 import com.example.ui.theme.CardWhite
@@ -73,7 +74,9 @@ import com.example.ui.theme.SpaceGroteskMono
 
 @Composable
 fun OrdersScreen(
+    isAdmin: Boolean,
     orders: List<StoreOrder>,
+    productCosts: Map<String, ProductCost>,
     selectedFilter: OrderStatus?,
     onSelectFilter: (OrderStatus?) -> Unit,
     onUpdateStatus: (orderId: String, newStatus: OrderStatus) -> Unit,
@@ -85,7 +88,9 @@ fun OrdersScreen(
         orders.filter { OrderStatus.fromRaw(it.status) != OrderStatus.CANCELLED }
     }
     val totalSales = validOrders.sumOf { it.sellingTotal }
-    val totalProfit = validOrders.sumOf { it.profitTotal }
+    val totalProfit = remember(validOrders, productCosts, isAdmin) {
+        if (isAdmin) validOrders.sumOf { calculateOrderProfit(it, productCosts) } else 0.0
+    }
 
     val filteredOrders = remember(orders, selectedFilter) {
         if (selectedFilter == null) orders else orders.filter { it.status == selectedFilter.name }
@@ -97,33 +102,48 @@ fun OrdersScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            if (isAdmin) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = PlumDeep)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("TOTAL SALES", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(formatRupees(totalSales), color = Color.White, fontFamily = SpaceGroteskMono, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                            Text("${validOrders.size} Active Orders", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = ProfitEmeraldBg),
+                        border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.4f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("YOUR NET PROFIT", color = ProfitEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(formatRupees(totalProfit), color = ProfitEmerald, fontFamily = SpaceGroteskMono, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                            Text("Live from customer orders", color = InkSecondary, fontSize = 11.sp)
+                        }
+                    }
+                }
+            } else {
                 Card(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = PlumDeep)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text("TOTAL SALES", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("MY ORDERS", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(formatRupees(totalSales), color = Color.White, fontFamily = SpaceGroteskMono, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                        Text("${validOrders.size} Active Orders", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
-                    }
-                }
-                Card(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = ProfitEmeraldBg),
-                    border = BorderStroke(1.dp, ProfitEmerald.copy(alpha = 0.4f))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text("YOUR NET PROFIT", color = ProfitEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(formatRupees(totalProfit), color = ProfitEmerald, fontFamily = SpaceGroteskMono, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                        Text("From custom pricing", color = InkSecondary, fontSize = 11.sp)
+                        Text("${orders.size} Order${if (orders.size == 1) "" else "s"} Placed", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                        Text("Track live delivery status from the store owner.", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                     }
                 }
             }
@@ -172,12 +192,16 @@ fun OrdersScreen(
                             .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = PlumPrimary, modifier = Modifier.size(40.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = PlumPrimary, modifier = Modifier.size(40.dp))
                         Spacer(modifier = Modifier.height(10.dp))
                         Text("No Orders Yet", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = InkPrimary)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "When customers place orders from your Shop tab at your custom selling prices, they appear here with your profit breakdown.",
+                            text = if (isAdmin) {
+                                "Orders placed by any customer from the Shop tab will arrive here live with your profit breakdown."
+                            } else {
+                                "Place an order from the Shop tab and track its live status here."
+                            },
                             color = InkSecondary,
                             fontSize = 13.sp
                         )
@@ -188,6 +212,9 @@ fun OrdersScreen(
             items(filteredOrders, key = { it.id }) { order ->
                 val status = OrderStatus.fromRaw(order.status)
                 val payment = PaymentMethod.fromRaw(order.paymentMethod)
+                val orderProfit = remember(order, productCosts, isAdmin) {
+                    if (isAdmin) calculateOrderProfit(order, productCosts) else 0.0
+                }
                 val (badgeBg, badgeFg) = when (status) {
                     OrderStatus.NEW -> AmberGoldBg to Color(0xFFB45309)
                     OrderStatus.CONFIRMED -> MagentaSoft to PlumDeep
@@ -241,23 +268,25 @@ fun OrdersScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Order: ${formatRupees(order.sellingTotal)}",
+                                    text = "Order Total: ${formatRupees(order.sellingTotal)}",
                                     fontFamily = SpaceGroteskMono,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = InkPrimary
                                 )
-                                Text(
-                                    text = "Profit: +${formatRupees(order.profitTotal)}",
-                                    fontFamily = SpaceGroteskMono,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = ProfitEmerald
-                                )
+                                if (isAdmin) {
+                                    Text(
+                                        text = "Profit: +${formatRupees(orderProfit)}",
+                                        fontFamily = SpaceGroteskMono,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = ProfitEmerald
+                                    )
+                                }
                             }
                         }
 
-                        if (status != OrderStatus.DELIVERED && status != OrderStatus.CANCELLED) {
+                        if (isAdmin && status != OrderStatus.DELIVERED && status != OrderStatus.CANCELLED) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -267,7 +296,7 @@ fun OrdersScreen(
                                     OrderStatus.NEW -> OrderStatus.CONFIRMED to "Confirm Order"
                                     OrderStatus.CONFIRMED -> OrderStatus.SHIPPED to "Mark Shipped"
                                     OrderStatus.SHIPPED -> OrderStatus.DELIVERED to "Mark Delivered"
-                                    else -> null
+                                    OrderStatus.DELIVERED, OrderStatus.CANCELLED -> null
                                 }
                                 if (nextAction != null) {
                                     Button(

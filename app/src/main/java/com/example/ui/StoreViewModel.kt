@@ -5,10 +5,13 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ADMIN_OWNER_EMAIL
+import com.example.data.AdminProductItem
 import com.example.data.CartItem
 import com.example.data.OrderStatus
 import com.example.data.PaymentMethod
 import com.example.data.ProductCategory
+import com.example.data.ProductCost
 import com.example.data.StoreOrder
 import com.example.data.StoreProduct
 import com.example.data.StoreProfile
@@ -21,6 +24,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -37,12 +42,21 @@ enum class StoreTab {
 
 class StoreViewModel(
     private val repository: StoreRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    val isAdmin: Boolean
 ) : ViewModel() {
 
-    val profileState: StateFlow<UiState<StoreProfile>> = repository.observeStoreProfile(currentUserId)
-        .map { profile ->
-            if (profile != null) UiState.Success(profile) else UiState.Loading
+    val profileState: StateFlow<UiState<StoreProfile>> = repository.observeSharedStoreProfile()
+        .map<StoreProfile?, UiState<StoreProfile>> { profile ->
+            UiState.Success(
+                profile ?: StoreProfile(
+                    storeName = "MarginMart",
+                    ownerName = "MarginMart Store",
+                    ownerEmail = ADMIN_OWNER_EMAIL,
+                    phone = "",
+                    defaultMarginPercent = 25L
+                )
+            )
         }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -59,7 +73,7 @@ class StoreViewModel(
             initialValue = UiState.Loading
         )
 
-    val productsState: StateFlow<UiState<List<StoreProduct>>> = repository.observeProducts(currentUserId)
+    val productsState: StateFlow<UiState<List<StoreProduct>>> = repository.observeSharedProducts()
         .map<List<StoreProduct>, UiState<List<StoreProduct>>> { UiState.Success(it) }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -76,7 +90,44 @@ class StoreViewModel(
             initialValue = UiState.Loading
         )
 
-    val ordersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeOrders(currentUserId)
+    val productCostsState: StateFlow<Map<String, ProductCost>> = (
+        if (isAdmin) repository.observeProductCosts()
+        else flowOf(emptyMap())
+    )
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing product costs", firestoreError ?: error)
+            emit(emptyMap())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyMap()
+        )
+
+    val adminProductsState: StateFlow<List<AdminProductItem>> = combine(
+        productsState,
+        productCostsState
+    ) { pState, costs ->
+        val list = (pState as? UiState.Success)?.data ?: emptyList()
+        list.map { prod ->
+            val cost = costs[prod.id]
+            AdminProductItem(
+                product = prod,
+                supplierSource = cost?.supplierSource ?: "",
+                supplierPrice = cost?.supplierPrice ?: 0.0
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
+    val ordersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeOrders(currentUserId, isAdmin)
         .map<List<StoreOrder>, UiState<List<StoreOrder>>> { UiState.Success(it) }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -111,14 +162,16 @@ class StoreViewModel(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    fun initializeProfileIfNeeded(user: FirebaseUser) {
+    fun initializeStoreIfNeeded(user: FirebaseUser) {
+        if (!isAdmin) return
         viewModelScope.launch {
-            repository.ensureStoreProfileExists(user)
+            repository.ensureSharedStoreExists(user, isAdmin = true)
                 .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to initialize store" }
         }
     }
 
     fun selectTab(tab: StoreTab) {
+        if (!isAdmin && tab == StoreTab.PRICING) return
         _activeTab.value = tab
     }
 
@@ -165,12 +218,12 @@ class StoreViewModel(
         }
     }
 
-    fun clearCart() {
-        _cart.value = emptyList()
-    }
-
     suspend fun importPickerImage(context: Context, uri: Uri): String? {
-        return repository.copyPickerImageToInternalStorage(context, uri)
+        val dataUri = repository.compressPickerImageToDataUri(context, uri)
+        if (dataUri == null) {
+            _toastMessage.value = "Could not compress image. Try a smaller photo or paste an Image URL."
+        }
+        return dataUri
     }
 
     fun saveProduct(
@@ -186,9 +239,9 @@ class StoreViewModel(
         active: Boolean,
         onComplete: () -> Unit
     ) {
+        if (!isAdmin) return
         viewModelScope.launch {
             repository.saveProduct(
-                userId = currentUserId,
                 existingId = existingId,
                 name = name,
                 description = description,
@@ -201,9 +254,9 @@ class StoreViewModel(
                 active = active
             ).onSuccess {
                 _toastMessage.value = if (existingId == null) {
-                    "Product listed at ₹${sellingPrice.toInt()}!"
+                    "Product live for all customers at ₹${sellingPrice.toInt()}!"
                 } else {
-                    "Price & product updated!"
+                    "Price & product updated for everyone!"
                 }
                 onComplete()
             }.onFailure {
@@ -213,9 +266,10 @@ class StoreViewModel(
     }
 
     fun deleteProduct(productId: String) {
+        if (!isAdmin) return
         viewModelScope.launch {
-            repository.deleteProduct(currentUserId, productId)
-                .onSuccess { _toastMessage.value = "Product removed" }
+            repository.deleteProduct(productId)
+                .onSuccess { _toastMessage.value = "Product removed from store" }
                 .onFailure { _toastMessage.value = it.localizedMessage ?: "Delete failed" }
         }
     }
@@ -231,7 +285,6 @@ class StoreViewModel(
         if (currentCart.isEmpty()) return
         viewModelScope.launch {
             repository.placeOrder(
-                userId = currentUserId,
                 customerName = customerName,
                 customerPhone = customerPhone,
                 deliveryAddress = deliveryAddress,
@@ -239,7 +292,7 @@ class StoreViewModel(
                 cartItems = currentCart
             ).onSuccess { orderNumber ->
                 _cart.value = emptyList()
-                _toastMessage.value = "Order $orderNumber placed! Check Orders tab."
+                _toastMessage.value = "Order $orderNumber sent to store! Check Orders tab."
                 onSuccess(orderNumber)
             }.onFailure {
                 _toastMessage.value = it.localizedMessage ?: "Failed to place order"
@@ -248,8 +301,9 @@ class StoreViewModel(
     }
 
     fun updateOrderStatus(orderId: String, newStatus: OrderStatus) {
+        if (!isAdmin) return
         viewModelScope.launch {
-            repository.updateOrderStatus(currentUserId, orderId, newStatus)
+            repository.updateOrderStatus(orderId, newStatus)
                 .onSuccess { _toastMessage.value = "Order marked ${newStatus.label}" }
                 .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to update order" }
         }
@@ -262,9 +316,9 @@ class StoreViewModel(
         defaultMarginPercent: Long,
         onSuccess: () -> Unit
     ) {
+        if (!isAdmin) return
         viewModelScope.launch {
             repository.updateStoreProfile(
-                userId = currentUserId,
                 storeName = storeName,
                 ownerName = ownerName,
                 phone = phone,

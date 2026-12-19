@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -114,6 +115,16 @@ fun ProductThumbnail(
     val model = remember(imageUri) {
         when {
             imageUri.isNullOrBlank() -> null
+            imageUri.startsWith("data:image/") -> {
+                val base64Part = imageUri.substringAfter("base64,", "")
+                if (base64Part.isNotEmpty()) {
+                    try {
+                        Base64.decode(base64Part, Base64.DEFAULT)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
+            }
             imageUri.startsWith("/") -> File(imageUri)
             else -> imageUri
         }
@@ -159,6 +170,7 @@ fun ProductThumbnail(
 
 @Composable
 fun ShopTabScreen(
+    isAdmin: Boolean,
     profile: StoreProfile,
     products: List<StoreProduct>,
     searchQuery: String,
@@ -327,7 +339,11 @@ fun ShopTabScreen(
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = if (products.isEmpty()) "Your Store Catalog is Empty" else "No Matching Products",
+                                    text = when {
+                                        products.isEmpty() && isAdmin -> "Your Store Catalog is Empty"
+                                        products.isEmpty() -> "Products Coming Soon"
+                                        else -> "No Matching Products"
+                                    },
                                     color = InkPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp,
@@ -335,16 +351,16 @@ fun ShopTabScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = if (products.isEmpty()) {
-                                        "Add products in My Pricing, set your own custom selling price, and customers can order right here."
-                                    } else {
-                                        "Try clearing your search or category filter."
+                                    text = when {
+                                        products.isEmpty() && isAdmin -> "Add products in My Pricing, set your own custom selling price, and every customer will see them here."
+                                        products.isEmpty() -> "The store owner hasn't published products yet. Please check back soon!"
+                                        else -> "Try clearing your search or category filter."
                                     },
                                     color = InkSecondary,
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center
                                 )
-                                if (products.isEmpty()) {
+                                if (products.isEmpty() && isAdmin) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Button(
                                         onClick = onGoToAddProduct,
@@ -582,7 +598,7 @@ fun CartCheckoutSheet(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("Order Confirmed!", fontWeight = FontWeight.Black, fontSize = 22.sp, color = InkPrimary)
-                    Text("Order #$placedOrderNum received at your custom selling price.", color = InkSecondary, textAlign = TextAlign.Center)
+                    Text("Order #$placedOrderNum has been sent to the store owner.", color = InkSecondary, textAlign = TextAlign.Center)
                     Spacer(modifier = Modifier.height(18.dp))
                     Button(
                         onClick = onDismiss,
@@ -593,8 +609,8 @@ fun CartCheckoutSheet(
                     }
                 }
             } else {
-                Text("Customer Checkout", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = InkPrimary)
-                Text("Order is billed at your custom selling prices", color = InkSecondary, fontSize = 12.sp)
+                Text("Checkout & Place Order", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = InkPrimary)
+                Text("Your order goes directly to the store owner", color = InkSecondary, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 cart.forEach { item ->

@@ -1,7 +1,10 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -22,8 +25,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
+import java.io.ByteArrayOutputStream
 import kotlin.random.Random
 
 class StoreRepository(
@@ -41,21 +43,20 @@ class StoreRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
-    suspend fun ensureStoreProfileExists(firebaseUser: FirebaseUser): Result<Unit> {
-        val uid = firebaseUser.uid
-        val docPath = "users/$uid"
+    suspend fun ensureSharedStoreExists(firebaseUser: FirebaseUser, isAdmin: Boolean): Result<Unit> {
+        if (!isAdmin) return Result.success(Unit)
+        val docPath = "stores/$STORE_DOC_ID"
         return try {
-            val activeUid = requireUserId()
-            check(activeUid == uid) { "Signed-in user mismatch" }
-            val docRef = db.collection("users").document(uid)
+            requireUserId()
+            val docRef = db.collection("stores").document(STORE_DOC_ID)
             val snapshot = docRef.get().await()
             if (!snapshot.exists()) {
-                val owner = firebaseUser.displayName?.trim()?.take(60)?.ifBlank { "Store Owner" } ?: "Store Owner"
-                val firstName = owner.split(" ").firstOrNull()?.take(20) ?: "My"
+                val owner = firebaseUser.displayName?.trim()?.take(60)?.ifBlank { "MarginMart Owner" }
+                    ?: "MarginMart Owner"
                 val profile = StoreProfile(
-                    userId = uid,
-                    storeName = "$firstName's Mart",
+                    storeName = "MarginMart",
                     ownerName = owner,
+                    ownerEmail = ADMIN_OWNER_EMAIL,
                     phone = "",
                     defaultMarginPercent = 25L
                 )
@@ -70,11 +71,10 @@ class StoreRepository(
         }
     }
 
-    fun observeStoreProfile(userId: String): Flow<StoreProfile?> = flow {
-        require(userId.isNotBlank()) { "User ID must not be blank" }
-        val path = "users/$userId"
+    fun observeSharedStoreProfile(): Flow<StoreProfile?> = flow {
+        val path = "stores/$STORE_DOC_ID"
         emitAll(
-            db.collection("users").document(userId)
+            db.collection("stores").document(STORE_DOC_ID)
                 .snapshots()
                 .map { snapshot ->
                     if (!snapshot.exists()) null
@@ -86,7 +86,7 @@ class StoreRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val ex = firestoreError ?: (error as? Exception)
-                    if (ex != null && auth.currentUser?.uid == userId) {
+                    if (ex != null && auth.currentUser != null) {
                         handleFirestoreError(ex, OperationType.GET, path)
                     }
                     throw error
@@ -94,11 +94,10 @@ class StoreRepository(
         )
     }
 
-    fun observeProducts(userId: String): Flow<List<StoreProduct>> = flow {
-        require(userId.isNotBlank()) { "User ID must not be blank" }
-        val path = "users/$userId/products"
+    fun observeSharedProducts(): Flow<List<StoreProduct>> = flow {
+        val path = "products"
         emitAll(
-            db.collection("users").document(userId).collection("products")
+            db.collection("products")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snapshot ->
@@ -110,7 +109,7 @@ class StoreRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val ex = firestoreError ?: (error as? Exception)
-                    if (ex != null && auth.currentUser?.uid == userId) {
+                    if (ex != null && auth.currentUser != null) {
                         handleFirestoreError(ex, OperationType.LIST, path)
                     }
                     throw error
@@ -118,15 +117,14 @@ class StoreRepository(
         )
     }
 
-    fun observeOrders(userId: String): Flow<List<StoreOrder>> = flow {
-        require(userId.isNotBlank()) { "User ID must not be blank" }
-        val path = "users/$userId/orders"
+    fun observeProductCosts(): Flow<Map<String, ProductCost>> = flow {
+        val path = "productCosts"
         emitAll(
-            db.collection("users").document(userId).collection("orders")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
+            db.collection("productCosts")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(StoreOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    snapshot.toObjects(ProductCost::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .associateBy { it.id }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -134,7 +132,37 @@ class StoreRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val ex = firestoreError ?: (error as? Exception)
-                    if (ex != null && auth.currentUser?.uid == userId) {
+                    if (ex != null && auth.currentUser != null) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeOrders(currentUserId: String, isAdmin: Boolean): Flow<List<StoreOrder>> = flow {
+        require(currentUserId.isNotBlank()) { "User ID must not be blank" }
+        val path = "orders"
+        val query = if (isAdmin) {
+            db.collection("orders").orderBy("createdAt", Query.Direction.DESCENDING)
+        } else {
+            db.collection("orders")
+                .whereEqualTo("customerUid", currentUserId)
+        }
+        emitAll(
+            query
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(StoreOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == currentUserId) {
                         handleFirestoreError(ex, OperationType.LIST, path)
                     }
                     throw error
@@ -143,25 +171,36 @@ class StoreRepository(
     }
 
     suspend fun updateStoreProfile(
-        userId: String,
         storeName: String,
         ownerName: String,
         phone: String,
         defaultMarginPercent: Long
     ): Result<Unit> {
-        val docPath = "users/$userId"
+        val docPath = "stores/$STORE_DOC_ID"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch" }
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "storeName" to storeName.trim().take(60).ifBlank { "My Reseller Store" },
-                    "ownerName" to ownerName.trim().take(60).ifBlank { "Store Owner" },
-                    "phone" to phone.trim().take(20),
-                    "defaultMarginPercent" to defaultMarginPercent.coerceIn(0L, 500L),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            requireUserId()
+            val docRef = db.collection("stores").document(STORE_DOC_ID)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                val profile = StoreProfile(
+                    storeName = storeName.trim().take(60).ifBlank { "MarginMart" },
+                    ownerName = ownerName.trim().take(60).ifBlank { "Store Owner" },
+                    ownerEmail = ADMIN_OWNER_EMAIL,
+                    phone = phone.trim().take(20),
+                    defaultMarginPercent = defaultMarginPercent.coerceIn(0L, 500L)
                 )
-            ).await()
+                docRef.set(profile.toCreateMap()).await()
+            } else {
+                docRef.update(
+                    mapOf(
+                        "storeName" to storeName.trim().take(60).ifBlank { "MarginMart" },
+                        "ownerName" to ownerName.trim().take(60).ifBlank { "Store Owner" },
+                        "phone" to phone.trim().take(20),
+                        "defaultMarginPercent" to defaultMarginPercent.coerceIn(0L, 500L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -172,7 +211,6 @@ class StoreRepository(
     }
 
     suspend fun saveProduct(
-        userId: String,
         existingId: String?,
         name: String,
         description: String,
@@ -187,46 +225,55 @@ class StoreRepository(
         val cleanName = name.trim().take(100)
         require(cleanName.isNotEmpty()) { "Product name is required" }
         require(sellingPrice >= 1.0) { "Selling price must be at least ₹1" }
-        var docPath = "users/$userId/products"
+        val cleanImage = imageUri?.trim()?.take(240_000)?.takeIf { it.isNotBlank() }
+        var docPath = "products"
         return try {
             val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch" }
-            val productsCol = db.collection("users").document(uid).collection("products")
+            val productsCol = db.collection("products")
+            val costsCol = db.collection("productCosts")
+            val targetId = if (existingId.isNullOrBlank()) productsCol.document().id else existingId
+            val prodRef = productsCol.document(targetId)
+            val costRef = costsCol.document(targetId)
+            docPath = prodRef.path
+
+            val costMap = ProductCost(
+                ownerUid = uid,
+                supplierSource = supplierSource,
+                supplierPrice = supplierPrice
+            ).toWriteMap()
+
             if (existingId.isNullOrBlank()) {
-                val docRef = productsCol.document()
-                docPath = docRef.path
                 val product = StoreProduct(
-                    userId = uid,
+                    ownerUid = uid,
                     name = cleanName,
                     description = description.trim().take(500),
                     category = category.name,
-                    supplierSource = supplierSource.trim().take(80),
-                    supplierPrice = supplierPrice.coerceIn(0.0, 1_000_000.0),
                     sellingPrice = sellingPrice.coerceIn(1.0, 1_000_000.0),
                     stockQty = stockQty.coerceIn(0L, 100_000L),
-                    imageUri = imageUri?.trim()?.take(1000)?.takeIf { it.isNotBlank() },
+                    imageUri = cleanImage,
                     active = active
                 )
-                docRef.set(product.toCreateMap()).await()
+                val batch = db.batch()
+                batch.set(prodRef, product.toCreateMap())
+                batch.set(costRef, costMap)
+                batch.commit().await()
             } else {
-                val docRef = productsCol.document(existingId)
-                docPath = docRef.path
                 val updateMap = mutableMapOf<String, Any>(
                     "name" to cleanName,
                     "description" to description.trim().take(500),
                     "category" to category.name,
-                    "supplierSource" to supplierSource.trim().take(80),
-                    "supplierPrice" to supplierPrice.coerceIn(0.0, 1_000_000.0),
                     "sellingPrice" to sellingPrice.coerceIn(1.0, 1_000_000.0),
                     "stockQty" to stockQty.coerceIn(0L, 100_000L),
                     "active" to active,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                val cleanImage = imageUri?.trim()?.take(1000)?.takeIf { it.isNotBlank() }
                 if (cleanImage != null) {
                     updateMap["imageUri"] = cleanImage
                 }
-                docRef.update(updateMap).await()
+                val batch = db.batch()
+                batch.update(prodRef, updateMap)
+                batch.set(costRef, costMap)
+                batch.commit().await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -237,13 +284,15 @@ class StoreRepository(
         }
     }
 
-    suspend fun deleteProduct(userId: String, productId: String): Result<Unit> {
-        val docPath = "users/$userId/products/$productId"
+    suspend fun deleteProduct(productId: String): Result<Unit> {
+        val docPath = "products/$productId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch" }
+            requireUserId()
             require(productId.isNotBlank()) { "Product ID required" }
-            db.collection("users").document(uid).collection("products").document(productId).delete().await()
+            val batch = db.batch()
+            batch.delete(db.collection("products").document(productId))
+            batch.delete(db.collection("productCosts").document(productId))
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -254,7 +303,6 @@ class StoreRepository(
     }
 
     suspend fun placeOrder(
-        userId: String,
         customerName: String,
         customerPhone: String,
         deliveryAddress: String,
@@ -269,32 +317,29 @@ class StoreRepository(
         require(cleanAddress.length >= 4) { "Enter complete delivery address" }
         require(cartItems.isNotEmpty()) { "Cart is empty" }
 
-        var docPath = "users/$userId/orders"
+        var docPath = "orders"
         return try {
             val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch" }
             val orderNum = "ORD-${Random.nextInt(1000, 9999)}"
             val summary = cartItems.joinToString(", ") { "${it.product.name} x${it.quantity}" }.take(300)
+            val lineItemsJson = encodeLineItemsJson(cartItems)
             val totalQty = cartItems.sumOf { it.quantity.toLong() }.coerceIn(1L, 1000L)
-            val supplierTotal = cartItems.sumOf { it.product.supplierPrice * it.quantity }.coerceIn(0.0, 10_000_000.0)
             val sellingTotal = cartItems.sumOf { it.product.sellingPrice * it.quantity }.coerceIn(1.0, 10_000_000.0)
-            val profitTotal = (sellingTotal - supplierTotal).coerceIn(-1_000_000.0, 10_000_000.0)
 
-            val docRef = db.collection("users").document(uid).collection("orders").document()
+            val docRef = db.collection("orders").document()
             docPath = docRef.path
             docRef.set(
                 mapOf(
-                    "userId" to uid,
+                    "customerUid" to uid,
                     "orderNumber" to orderNum,
                     "customerName" to cleanName,
                     "customerPhone" to cleanPhone,
                     "deliveryAddress" to cleanAddress,
                     "paymentMethod" to paymentMethod.name,
                     "itemSummary" to summary,
+                    "lineItemsJson" to lineItemsJson,
                     "totalItemsCount" to totalQty,
-                    "supplierTotal" to supplierTotal,
                     "sellingTotal" to sellingTotal,
-                    "profitTotal" to profitTotal,
                     "status" to OrderStatus.NEW.name,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -309,13 +354,12 @@ class StoreRepository(
         }
     }
 
-    suspend fun updateOrderStatus(userId: String, orderId: String, newStatus: OrderStatus): Result<Unit> {
-        val docPath = "users/$userId/orders/$orderId"
+    suspend fun updateOrderStatus(orderId: String, newStatus: OrderStatus): Result<Unit> {
+        val docPath = "orders/$orderId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch" }
+            requireUserId()
             require(orderId.isNotBlank()) { "Order ID required" }
-            db.collection("users").document(uid).collection("orders").document(orderId)
+            db.collection("orders").document(orderId)
                 .update(
                     mapOf(
                         "status" to newStatus.name,
@@ -331,17 +375,54 @@ class StoreRepository(
         }
     }
 
-    suspend fun copyPickerImageToInternalStorage(context: Context, sourceUri: Uri): String? =
+    suspend fun compressPickerImageToDataUri(context: Context, sourceUri: Uri): String? =
         withContext(Dispatchers.IO) {
             try {
-                val imagesDir = File(context.filesDir, "product_images").apply { mkdirs() }
-                val destFile = File(imagesDir, "prod_${UUID.randomUUID()}.jpg")
-                context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    destFile.outputStream().use { output ->
-                        input.copyTo(output)
+                // Step 1: Read bounds only to avoid OOM on large camera images
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+                var sampleSize = 1
+                val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                while (maxDim / sampleSize > 960) {
+                    sampleSize *= 2
+                }
+
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                } ?: return@withContext null
+
+                val targetMax = 480f
+                val scale = minOf(1f, targetMax / maxOf(decoded.width, decoded.height))
+                val scaled = if (scale < 1f) {
+                    Bitmap.createScaledBitmap(
+                        decoded,
+                        (decoded.width * scale).toInt().coerceAtLeast(1),
+                        (decoded.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else {
+                    decoded
+                }
+
+                var result: String? = null
+                for (quality in listOf(72, 58, 45, 32)) {
+                    val out = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    val dataUri = "data:image/jpeg;base64,$encoded"
+                    if (dataUri.length <= 220_000) {
+                        result = dataUri
+                        break
                     }
                 }
-                if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
+                if (scaled !== decoded) scaled.recycle()
+                decoded.recycle()
+                result
             } catch (_: Exception) {
                 null
             }

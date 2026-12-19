@@ -2,74 +2,87 @@
   "entities": {
     "StoreProfile": {
       "title": "StoreProfile",
-      "description": "Reseller store configuration and default markup preference.",
+      "description": "Shared MarginMart storefront configuration managed by the store owner.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
         "storeName": { "type": "string", "description": "Custom storefront title." },
         "ownerName": { "type": "string", "description": "Reseller display name." },
+        "ownerEmail": { "type": "string", "description": "Admin Google email." },
         "phone": { "type": "string", "description": "Contact phone number." },
         "defaultMarginPercent": { "type": "integer", "description": "Default profit markup percentage (0-500)." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
-      "required": ["userId", "storeName", "ownerName", "phone", "defaultMarginPercent", "createdAt", "updatedAt"]
+      "required": ["storeName", "ownerName", "ownerEmail", "phone", "defaultMarginPercent", "createdAt", "updatedAt"]
     },
     "StoreProduct": {
       "title": "StoreProduct",
-      "description": "Product listed by the reseller with base supplier price and custom selling price.",
+      "description": "Public storefront product visible to all customers at the reseller's custom selling price.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "ownerUid": { "type": "string", "description": "Store owner Firebase Auth UID." },
         "name": { "type": "string", "description": "Product title." },
         "description": { "type": "string", "description": "Product details and sizing." },
         "category": { "type": "string", "enum": ["FASHION", "KITCHEN", "BEAUTY", "ELECTRONICS", "HOME", "ACCESSORIES"] },
-        "supplierSource": { "type": "string", "description": "Supplier note or catalog source." },
-        "supplierPrice": { "type": "number", "description": "Base supplier cost in INR." },
         "sellingPrice": { "type": "number", "description": "Reseller custom selling price in INR." },
         "stockQty": { "type": "integer", "description": "Available stock count." },
-        "imageUri": { "type": "string", "description": "Optional local file path or image URL." },
+        "imageUri": { "type": "string", "description": "Optional HTTPS image URL or compact base64 JPEG data URI." },
         "active": { "type": "boolean", "description": "Whether product is visible in storefront." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
-      "required": ["userId", "name", "description", "category", "supplierSource", "supplierPrice", "sellingPrice", "stockQty", "active", "createdAt", "updatedAt"]
+      "required": ["ownerUid", "name", "description", "category", "sellingPrice", "stockQty", "active", "createdAt", "updatedAt"]
+    },
+    "ProductCost": {
+      "title": "ProductCost",
+      "description": "Private wholesale supplier price and source note readable and writable only by the store owner.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Store owner Firebase Auth UID." },
+        "supplierSource": { "type": "string", "description": "Supplier note or catalog source." },
+        "supplierPrice": { "type": "number", "description": "Base supplier cost in INR." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["ownerUid", "supplierSource", "supplierPrice", "updatedAt"]
     },
     "StoreOrder": {
       "title": "StoreOrder",
-      "description": "Customer order placed at the reseller's custom selling price.",
+      "description": "Shared customer order placed at the reseller's custom selling price.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "customerUid": { "type": "string", "description": "Customer Firebase Auth UID." },
         "orderNumber": { "type": "string", "description": "Readable order reference code." },
         "customerName": { "type": "string", "description": "Customer full name." },
         "customerPhone": { "type": "string", "description": "Customer contact number." },
         "deliveryAddress": { "type": "string", "description": "Delivery address." },
         "paymentMethod": { "type": "string", "enum": ["COD", "UPI_REF"] },
         "itemSummary": { "type": "string", "description": "Summary of ordered items and quantities." },
+        "lineItemsJson": { "type": "string", "description": "Compact JSON array of productId and quantity for owner profit calculation." },
         "totalItemsCount": { "type": "integer", "description": "Total units ordered." },
-        "supplierTotal": { "type": "number", "description": "Sum of supplier base costs." },
         "sellingTotal": { "type": "number", "description": "Order total at reseller custom selling prices." },
-        "profitTotal": { "type": "number", "description": "Net reseller margin earned on this order." },
         "status": { "type": "string", "enum": ["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
-      "required": ["userId", "orderNumber", "customerName", "customerPhone", "deliveryAddress", "paymentMethod", "itemSummary", "totalItemsCount", "supplierTotal", "sellingTotal", "profitTotal", "status", "createdAt", "updatedAt"]
+      "required": ["customerUid", "orderNumber", "customerName", "customerPhone", "deliveryAddress", "paymentMethod", "itemSummary", "lineItemsJson", "totalItemsCount", "sellingTotal", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
-    "/users/{userId}": {
+    "/stores/{storeId}": {
       "schema": { "$ref": "#/entities/StoreProfile" },
-      "description": "Reseller store settings and default margin."
+      "description": "Shared storefront settings (readable by signed-in users, writable by owner admin only)."
     },
-    "/users/{userId}/products/{productId}": {
+    "/products/{productId}": {
       "schema": { "$ref": "#/entities/StoreProduct" },
-      "description": "Products with custom reseller selling prices."
+      "description": "Public storefront catalog with custom selling prices (no wholesale costs exposed)."
     },
-    "/users/{userId}/orders/{orderId}": {
+    "/productCosts/{productId}": {
+      "schema": { "$ref": "#/entities/ProductCost" },
+      "description": "Private supplier cost metadata accessible only to the store owner admin."
+    },
+    "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/StoreOrder" },
-      "description": "Incoming orders placed at the reseller's custom prices."
+      "description": "Customer orders routed directly to the store owner admin; customers read only their own."
     }
   }
 }

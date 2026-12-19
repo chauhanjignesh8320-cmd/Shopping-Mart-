@@ -27,12 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,8 +66,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AdminProductItem
 import com.example.data.ProductCategory
-import com.example.data.StoreProduct
 import com.example.data.StoreProfile
 import com.example.ui.theme.BorderWarm
 import com.example.ui.theme.CardWhite
@@ -86,17 +86,17 @@ import kotlin.math.roundToInt
 @Composable
 fun PricingStudioScreen(
     profile: StoreProfile,
-    products: List<StoreProduct>,
+    items: List<AdminProductItem>,
     onAddNewClick: () -> Unit,
-    onEditProduct: (StoreProduct) -> Unit,
+    onEditProduct: (AdminProductItem) -> Unit,
     onDeleteProduct: (String) -> Unit,
-    onToggleActive: (StoreProduct) -> Unit,
+    onToggleActive: (AdminProductItem) -> Unit,
     onBackToShop: () -> Unit
 ) {
     BackHandler(onBack = onBackToShop)
 
-    val activeCount = products.count { it.active }
-    val avgMargin = if (products.isEmpty()) 0.0 else products.map { it.profitPerUnit }.average()
+    val activeCount = items.count { it.product.active }
+    val avgMargin = if (items.isEmpty()) 0.0 else items.map { it.profitPerUnit }.average()
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -118,7 +118,8 @@ fun PricingStudioScreen(
                     ) {
                         Column {
                             Text("MY PRICING STUDIO", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("${products.size} Products ($activeCount Live)", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                            Text("${items.size} Products ($activeCount Live)", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                            Text("Only you see wholesale costs", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                         }
                         Surface(
                             color = ProfitEmeraldBg,
@@ -128,7 +129,7 @@ fun PricingStudioScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = ProfitEmerald, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.TrendingUp, contentDescription = null, tint = ProfitEmerald, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Avg +${formatRupees(avgMargin)}",
@@ -143,7 +144,7 @@ fun PricingStudioScreen(
                 }
             }
 
-            if (products.isEmpty()) {
+            if (items.isEmpty()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -158,10 +159,10 @@ fun PricingStudioScreen(
                         ) {
                             Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = PlumPrimary, modifier = Modifier.size(40.dp))
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text("Add Supplier Products & Set Your Price", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = InkPrimary)
+                            Text("Add Products for All Customers", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = InkPrimary)
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Enter the wholesale/supplier cost, choose your custom selling price or profit margin, and publish to your Shop tab.",
+                                text = "Enter the wholesale cost (private), set your own selling price (public), and every customer using the app sees your product immediately.",
                                 color = InkSecondary,
                                 fontSize = 13.sp
                             )
@@ -179,8 +180,9 @@ fun PricingStudioScreen(
                     }
                 }
             } else {
-                items(products, key = { it.id }) { product ->
-                    val profit = product.profitPerUnit
+                items(items, key = { it.product.id }) { adminItem ->
+                    val product = adminItem.product
+                    val profit = adminItem.profitPerUnit
                     val category = ProductCategory.fromRaw(product.category)
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -203,13 +205,13 @@ fun PricingStudioScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(product.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = InkPrimary)
-                                if (product.supplierSource.isNotBlank()) {
-                                    Text("Source: ${product.supplierSource}", color = InkSecondary, fontSize = 11.sp)
+                                if (adminItem.supplierSource.isNotBlank()) {
+                                    Text("Source: ${adminItem.supplierSource}", color = InkSecondary, fontSize = 11.sp)
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Cost ${formatRupees(product.supplierPrice)}",
+                                        text = "Cost ${formatRupees(adminItem.supplierPrice)}",
                                         color = InkSecondary,
                                         fontFamily = SpaceGroteskMono,
                                         fontSize = 12.sp
@@ -240,11 +242,11 @@ fun PricingStudioScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Switch(
                                     checked = product.active,
-                                    onCheckedChange = { onToggleActive(product) }
+                                    onCheckedChange = { onToggleActive(adminItem) }
                                 )
                                 Row {
                                     IconButton(
-                                        onClick = { onEditProduct(product) },
+                                        onClick = { onEditProduct(adminItem) },
                                         modifier = Modifier.testTag("edit_product_${product.id}")
                                     ) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit price", tint = PlumPrimary)
@@ -280,7 +282,7 @@ fun PricingStudioScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductEditorSheet(
-    existingProduct: StoreProduct?,
+    existingItem: AdminProductItem?,
     defaultMarginPercent: Long,
     onImportPickerImage: suspend (Context, Uri) -> String?,
     onSave: (
@@ -300,15 +302,16 @@ fun ProductEditorSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val existingProduct = existingItem?.product
 
     var name by remember { mutableStateOf(existingProduct?.name ?: "") }
     var description by remember { mutableStateOf(existingProduct?.description ?: "") }
-    var supplierSource by remember { mutableStateOf(existingProduct?.supplierSource ?: "") }
+    var supplierSource by remember { mutableStateOf(existingItem?.supplierSource ?: "") }
     var category by remember {
         mutableStateOf(ProductCategory.fromRaw(existingProduct?.category))
     }
     var supplierPriceText by remember {
-        mutableStateOf(existingProduct?.supplierPrice?.toInt()?.toString() ?: "")
+        mutableStateOf(existingItem?.supplierPrice?.takeIf { it > 0.0 }?.toInt()?.toString() ?: "")
     }
     var sellingPriceText by remember {
         mutableStateOf(existingProduct?.sellingPrice?.toInt()?.toString() ?: "")
@@ -317,17 +320,24 @@ fun ProductEditorSheet(
         mutableStateOf(existingProduct?.stockQty?.toString() ?: "10")
     }
     var imageUri by remember { mutableStateOf(existingProduct?.imageUri ?: "") }
+    var imageUrlInput by remember {
+        mutableStateOf(existingProduct?.imageUri?.takeIf { it.startsWith("http") } ?: "")
+    }
     var active by remember { mutableStateOf(existingProduct?.active ?: true) }
+    var isCompressing by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            isCompressing = true
             scope.launch {
-                val savedPath = onImportPickerImage(context, uri)
-                if (savedPath != null) {
-                    imageUri = savedPath
+                val compressed = onImportPickerImage(context, uri)
+                if (compressed != null) {
+                    imageUri = compressed
+                    imageUrlInput = ""
                 }
+                isCompressing = false
             }
         }
     }
@@ -355,7 +365,6 @@ fun ProductEditorSheet(
                 color = InkPrimary
             )
 
-            // Photo Picker + Preview Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -374,15 +383,36 @@ fun ProductEditorSheet(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
+                        enabled = !isCompressing,
                         modifier = Modifier.testTag("pick_product_photo_button")
                     ) {
                         Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pick Photo")
+                        Text(if (isCompressing) "Compressing..." else "Pick Photo")
                     }
-                    Text("Uses Android Photo Picker (no extra permissions)", color = InkSecondary, fontSize = 11.sp)
+                    Text(
+                        text = "Synced to all customers' phones automatically",
+                        color = InkSecondary,
+                        fontSize = 11.sp
+                    )
                 }
             }
+
+            OutlinedTextField(
+                value = imageUrlInput,
+                onValueChange = { url ->
+                    imageUrlInput = url.take(1000)
+                    val trimmed = url.trim()
+                    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                        imageUri = trimmed
+                    } else if (trimmed.isEmpty() && imageUri.startsWith("http")) {
+                        imageUri = ""
+                    }
+                },
+                label = { Text("Or Paste Product Image URL (https://...)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             OutlinedTextField(
                 value = name,
@@ -397,7 +427,7 @@ fun ProductEditorSheet(
             OutlinedTextField(
                 value = supplierSource,
                 onValueChange = { supplierSource = it.take(80) },
-                label = { Text("Supplier / Catalog Note (optional)") },
+                label = { Text("Private Supplier Note (hidden from customers)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -432,7 +462,7 @@ fun ProductEditorSheet(
                             sellingPriceText = suggested.toString()
                         }
                     },
-                    label = { Text("Supplier Cost (₹)") },
+                    label = { Text("Private Cost (₹)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -443,7 +473,7 @@ fun ProductEditorSheet(
                 OutlinedTextField(
                     value = sellingPriceText,
                     onValueChange = { sellingPriceText = it.filter { c -> c.isDigit() }.take(7) },
-                    label = { Text("Your Selling Price (₹)") },
+                    label = { Text("Customer Price (₹)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -452,7 +482,6 @@ fun ProductEditorSheet(
                 )
             }
 
-            // Quick Margin Adder Chips
             if (supplierNum > 0) {
                 Row(
                     modifier = Modifier
@@ -464,9 +493,7 @@ fun ProductEditorSheet(
                         Surface(
                             color = SoftSurface,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.run {
-                                padding(vertical = 2.dp)
-                            }
+                            modifier = Modifier.padding(vertical = 2.dp)
                         ) {
                             OutlinedButton(
                                 onClick = { sellingPriceText = (supplierNum.toInt() + addAmt).toString() },
@@ -496,7 +523,7 @@ fun ProductEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Your Net Profit per Order: ${formatRupees(liveMargin)}",
+                    text = "Your Private Profit per Order: ${formatRupees(liveMargin)}",
                     color = if (liveMargin >= 0) ProfitEmerald else DangerRed,
                     fontFamily = SpaceGroteskMono,
                     fontWeight = FontWeight.Bold,
@@ -548,7 +575,7 @@ fun ProductEditorSheet(
                         active
                     )
                 },
-                enabled = name.trim().isNotEmpty() && sellingNum >= 1.0,
+                enabled = !isCompressing && name.trim().isNotEmpty() && sellingNum >= 1.0,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -557,7 +584,7 @@ fun ProductEditorSheet(
                 colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary)
             ) {
                 Text(
-                    text = if (existingProduct == null) "Publish at ${formatRupees(sellingNum)}" else "Save Updated Price",
+                    text = if (existingProduct == null) "Publish for Everyone at ${formatRupees(sellingNum)}" else "Save Updated Price",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
                 )

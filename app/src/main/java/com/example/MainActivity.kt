@@ -16,8 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
@@ -64,8 +65,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.ADMIN_OWNER_EMAIL
+import com.example.data.AdminProductItem
 import com.example.data.OrderStatus
-import com.example.data.StoreProduct
+import com.example.data.ProductCategory
 import com.example.data.StoreRepository
 import com.example.ui.StoreTab
 import com.example.ui.StoreViewModel
@@ -209,9 +212,12 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
+    val isAdmin = remember(firebaseUser.email) {
+        firebaseUser.email?.equals(ADMIN_OWNER_EMAIL, ignoreCase = true) == true
+    }
 
     val viewModel: StoreViewModel = viewModel(
-        key = firebaseUser.uid,
+        key = "${firebaseUser.uid}_$isAdmin",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -221,18 +227,21 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                 val db = FirebaseFirestore.getInstance(databaseId)
                 StoreViewModel(
                     repository = StoreRepository(db),
-                    currentUserId = firebaseUser.uid
+                    currentUserId = firebaseUser.uid,
+                    isAdmin = isAdmin
                 )
             }
         }
     )
 
-    LaunchedEffect(firebaseUser.uid) {
-        viewModel.initializeProfileIfNeeded(firebaseUser)
+    LaunchedEffect(firebaseUser.uid, isAdmin) {
+        viewModel.initializeStoreIfNeeded(firebaseUser)
     }
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val productsState by viewModel.productsState.collectAsStateWithLifecycle()
+    val adminProducts by viewModel.adminProductsState.collectAsStateWithLifecycle()
+    val productCosts by viewModel.productCostsState.collectAsStateWithLifecycle()
     val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -243,7 +252,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
 
     var showCartSheet by remember { mutableStateOf(false) }
     var showProductEditor by remember { mutableStateOf(false) }
-    var editingProduct by remember { mutableStateOf<StoreProduct?>(null) }
+    var editingAdminItem by remember { mutableStateOf<AdminProductItem?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -276,10 +285,10 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                             Text(pState.message, color = InkSecondary, textAlign = TextAlign.Center)
                             Spacer(modifier = Modifier.height(14.dp))
                             Button(
-                                onClick = { viewModel.initializeProfileIfNeeded(firebaseUser) },
+                                onClick = { signOutUser(credentialManager, scope) },
                                 colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary)
                             ) {
-                                Text("Retry")
+                                Text("Sign Out")
                             }
                         }
                     }
@@ -290,7 +299,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                 val profile = pState.data
                 val products = (productsState as? UiState.Success)?.data ?: emptyList()
                 val orders = (ordersState as? UiState.Success)?.data ?: emptyList()
-                val newOrdersCount = orders.count { it.status == OrderStatus.NEW.name }
+                val newOrdersCount = if (isAdmin) orders.count { it.status == OrderStatus.NEW.name } else 0
 
                 Scaffold(
                     containerColor = WarmIvoryBg,
@@ -307,10 +316,12 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                         color = InkPrimary
                                     )
                                     Text(
-                                        text = when (activeTab) {
-                                            StoreTab.SHOP -> "Customer Storefront"
-                                            StoreTab.PRICING -> "My Custom Pricing"
-                                            StoreTab.ORDERS -> "Orders & Profit"
+                                        text = when {
+                                            activeTab == StoreTab.SHOP && isAdmin -> "Owner Storefront"
+                                            activeTab == StoreTab.SHOP -> "Live Catalog"
+                                            activeTab == StoreTab.PRICING -> "Owner Pricing Studio"
+                                            isAdmin -> "All Customer Orders & Profit"
+                                            else -> "My Orders"
                                         },
                                         fontSize = 11.sp,
                                         color = InkSecondary
@@ -334,11 +345,20 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                         }
                                     }
                                 }
-                                IconButton(
-                                    onClick = { showSettingsDialog = true },
-                                    modifier = Modifier.testTag("store_settings_button")
-                                ) {
-                                    Icon(Icons.Rounded.Settings, contentDescription = "Store Settings", tint = InkPrimary)
+                                if (isAdmin) {
+                                    IconButton(
+                                        onClick = { showSettingsDialog = true },
+                                        modifier = Modifier.testTag("store_settings_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Settings, contentDescription = "Store Settings", tint = InkPrimary)
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = { signOutUser(credentialManager, scope) },
+                                        modifier = Modifier.testTag("customer_sign_out_button")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Sign Out", tint = InkPrimary)
+                                    }
                                 }
                             }
                         )
@@ -357,18 +377,20 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                 ),
                                 modifier = Modifier.testTag("nav_shop")
                             )
-                            NavigationBarItem(
-                                selected = activeTab == StoreTab.PRICING,
-                                onClick = { viewModel.selectTab(StoreTab.PRICING) },
-                                icon = { Icon(Icons.Rounded.LocalOffer, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_pricing)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = PlumPrimary,
-                                    selectedTextColor = PlumPrimary,
-                                    indicatorColor = MagentaSoft
-                                ),
-                                modifier = Modifier.testTag("nav_pricing")
-                            )
+                            if (isAdmin) {
+                                NavigationBarItem(
+                                    selected = activeTab == StoreTab.PRICING,
+                                    onClick = { viewModel.selectTab(StoreTab.PRICING) },
+                                    icon = { Icon(Icons.Rounded.LocalOffer, contentDescription = null) },
+                                    label = { Text(stringResource(R.string.tab_pricing)) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = PlumPrimary,
+                                        selectedTextColor = PlumPrimary,
+                                        indicatorColor = MagentaSoft
+                                    ),
+                                    modifier = Modifier.testTag("nav_pricing")
+                                )
+                            }
                             NavigationBarItem(
                                 selected = activeTab == StoreTab.ORDERS,
                                 onClick = { viewModel.selectTab(StoreTab.ORDERS) },
@@ -382,10 +404,10 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                             }
                                         }
                                     ) {
-                                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null)
+                                        Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null)
                                     }
                                 },
-                                label = { Text(stringResource(R.string.tab_orders)) },
+                                label = { Text(if (isAdmin) stringResource(R.string.tab_orders) else "My Orders") },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = PlumPrimary,
                                     selectedTextColor = PlumPrimary,
@@ -403,6 +425,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                     ) {
                         when (activeTab) {
                             StoreTab.SHOP -> ShopTabScreen(
+                                isAdmin = isAdmin,
                                 profile = profile,
                                 products = products,
                                 searchQuery = searchQuery,
@@ -413,44 +436,51 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                 onAddToCart = viewModel::addToCart,
                                 onOpenCart = { showCartSheet = true },
                                 onGoToAddProduct = {
-                                    viewModel.selectTab(StoreTab.PRICING)
-                                    editingProduct = null
-                                    showProductEditor = true
+                                    if (isAdmin) {
+                                        viewModel.selectTab(StoreTab.PRICING)
+                                        editingAdminItem = null
+                                        showProductEditor = true
+                                    }
                                 }
                             )
 
-                            StoreTab.PRICING -> PricingStudioScreen(
-                                profile = profile,
-                                products = products,
-                                onAddNewClick = {
-                                    editingProduct = null
-                                    showProductEditor = true
-                                },
-                                onEditProduct = { prod ->
-                                    editingProduct = prod
-                                    showProductEditor = true
-                                },
-                                onDeleteProduct = viewModel::deleteProduct,
-                                onToggleActive = { prod ->
-                                    viewModel.saveProduct(
-                                        existingId = prod.id,
-                                        name = prod.name,
-                                        description = prod.description,
-                                        category = com.example.data.ProductCategory.fromRaw(prod.category),
-                                        supplierSource = prod.supplierSource,
-                                        supplierPrice = prod.supplierPrice,
-                                        sellingPrice = prod.sellingPrice,
-                                        stockQty = prod.stockQty,
-                                        imageUri = prod.imageUri,
-                                        active = !prod.active,
-                                        onComplete = {}
-                                    )
-                                },
-                                onBackToShop = { viewModel.selectTab(StoreTab.SHOP) }
-                            )
+                            StoreTab.PRICING -> if (isAdmin) {
+                                PricingStudioScreen(
+                                    profile = profile,
+                                    items = adminProducts,
+                                    onAddNewClick = {
+                                        editingAdminItem = null
+                                        showProductEditor = true
+                                    },
+                                    onEditProduct = { item ->
+                                        editingAdminItem = item
+                                        showProductEditor = true
+                                    },
+                                    onDeleteProduct = viewModel::deleteProduct,
+                                    onToggleActive = { item ->
+                                        val prod = item.product
+                                        viewModel.saveProduct(
+                                            existingId = prod.id,
+                                            name = prod.name,
+                                            description = prod.description,
+                                            category = ProductCategory.fromRaw(prod.category),
+                                            supplierSource = item.supplierSource,
+                                            supplierPrice = item.supplierPrice,
+                                            sellingPrice = prod.sellingPrice,
+                                            stockQty = prod.stockQty,
+                                            imageUri = prod.imageUri,
+                                            active = !prod.active,
+                                            onComplete = {}
+                                        )
+                                    },
+                                    onBackToShop = { viewModel.selectTab(StoreTab.SHOP) }
+                                )
+                            }
 
                             StoreTab.ORDERS -> OrdersScreen(
+                                isAdmin = isAdmin,
                                 orders = orders,
+                                productCosts = productCosts,
                                 selectedFilter = selectedOrderFilter,
                                 onSelectFilter = viewModel::selectOrderFilter,
                                 onUpdateStatus = viewModel::updateOrderStatus,
@@ -469,9 +499,9 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                     )
                 }
 
-                if (showProductEditor) {
+                if (showProductEditor && isAdmin) {
                     ProductEditorSheet(
-                        existingProduct = editingProduct,
+                        existingItem = editingAdminItem,
                         defaultMarginPercent = profile.defaultMarginPercent,
                         onImportPickerImage = viewModel::importPickerImage,
                         onSave = { id, name, desc, cat, source, sPrice, sellPrice, stock, img, isAct ->
@@ -493,7 +523,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                     )
                 }
 
-                if (showSettingsDialog) {
+                if (showSettingsDialog && isAdmin) {
                     StoreSettingsDialog(
                         profile = profile,
                         onSave = { sName, oName, ph, margin ->
