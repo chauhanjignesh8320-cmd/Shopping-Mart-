@@ -1,12 +1,11 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalOffer
@@ -52,6 +50,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Stars
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -765,10 +765,10 @@ fun CartCheckoutSheet(
     var landmark by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var pincode by remember { mutableStateOf("") }
-    var upiRef by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.COD) }
     var placedOrderNum by remember { mutableStateOf<String?>(null) }
     var attemptedSubmit by remember { mutableStateOf(false) }
+    var showUpiVerifyDialog by remember { mutableStateOf(false) }
 
     val sellingTotal = cart.sumOf { it.product.sellingPrice * it.quantity }
     val digitsPhone = customerPhone.filter { it.isDigit() }
@@ -779,7 +779,7 @@ fun CartCheckoutSheet(
     val isPincodeValid = pincode.length == 6
     val canSubmit = cart.isNotEmpty() && isNameValid && isPhoneValid && isStreetValid && isCityValid && isPincodeValid
 
-    val fullDeliveryAddress = buildString {
+    val baseDeliveryAddress = buildString {
         append(streetAddress.trim())
         if (landmark.isNotBlank()) {
             append(", Near ")
@@ -789,11 +789,77 @@ fun CartCheckoutSheet(
         append(city.trim())
         append(" - ")
         append(pincode.trim())
-        if (paymentMethod == PaymentMethod.UPI_REF && upiRef.trim().isNotEmpty()) {
-            append(" | UTR: ")
-            append(upiRef.trim().take(24))
-        }
     }.take(250)
+
+    fun submitOrderWithRef(upiRef: String? = null) {
+        val finalAddress = if (!upiRef.isNullOrBlank()) {
+            "$baseDeliveryAddress | UTR: ${upiRef.take(24)}".take(250)
+        } else {
+            baseDeliveryAddress
+        }
+        onPlaceOrder(customerName.trim(), digitsPhone, finalAddress, paymentMethod) { ordNum ->
+            placedOrderNum = ordNum
+        }
+    }
+
+    val upiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val response = result.data?.getStringExtra("response").orEmpty()
+        if (response.isNotBlank()) {
+            val params = response.split("&").mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx > 0) part.substring(0, idx).lowercase(Locale.US) to part.substring(idx + 1) else null
+            }.toMap()
+            val status = params["status"]?.lowercase(Locale.US).orEmpty()
+            val txnRef = params["approvalrefno"]?.takeIf { it.isNotBlank() }
+                ?: params["txnref"]?.takeIf { it.isNotBlank() }
+                ?: params["txnid"]?.takeIf { it.isNotBlank() }
+            when (status) {
+                "success" -> submitOrderWithRef(txnRef)
+                "submitted" -> submitOrderWithRef(txnRef ?: "PENDING")
+                "failure", "failed" -> Toast.makeText(
+                    context,
+                    "Payment failed or cancelled. Please try again or pick Cash on Delivery.",
+                    Toast.LENGTH_LONG
+                ).show()
+                else -> showUpiVerifyDialog = true
+            }
+        } else {
+            showUpiVerifyDialog = true
+        }
+    }
+
+    fun launchDirectUpiPayment() {
+        val cleanUpi = storeUpiId.trim()
+        if (cleanUpi.isEmpty()) {
+            Toast.makeText(
+                context,
+                "Store UPI ID is not set yet. Please select Cash on Delivery.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val amountStr = String.format(Locale.US, "%.2f", sellingTotal)
+        val upiUri = Uri.parse("upi://pay").buildUpon()
+            .appendQueryParameter("pa", cleanUpi)
+            .appendQueryParameter("pn", storeName.ifBlank { "MarginMart" })
+            .appendQueryParameter("am", amountStr)
+            .appendQueryParameter("cu", "INR")
+            .appendQueryParameter("tn", "Order payment at $storeName")
+            .build()
+        val upiIntent = Intent(Intent.ACTION_VIEW, upiUri)
+        val chooser = Intent.createChooser(upiIntent, "Pay ${formatRupees(sellingTotal)} with UPI App")
+        try {
+            upiLauncher.launch(chooser)
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "No UPI app (GPay/PhonePe/Paytm) found on this phone.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -986,103 +1052,6 @@ fun CartCheckoutSheet(
                     }
                 }
 
-                if (paymentMethod == PaymentMethod.UPI_REF) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val cleanUpi = storeUpiId.trim()
-                    Surface(
-                        color = if (cleanUpi.isNotEmpty()) MagentaSoft else SoftSurface,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, if (cleanUpi.isNotEmpty()) PlumPrimary.copy(alpha = 0.45f) else BorderWarm),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("upi_payment_box")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (cleanUpi.isNotEmpty()) {
-                                Text(
-                                    text = "PAY DIRECTLY TO STORE UPI ID",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = PlumDeep
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = cleanUpi,
-                                        fontFamily = SpaceGroteskMono,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = InkPrimary,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("Store UPI ID", cleanUpi))
-                                            Toast.makeText(context, "UPI ID copied!", Toast.LENGTH_SHORT).show()
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Copy UPI ID",
-                                            tint = PlumPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Button(
-                                    onClick = {
-                                        val amountStr = String.format(Locale.US, "%.2f", sellingTotal)
-                                        val upiUri = Uri.parse("upi://pay").buildUpon()
-                                            .appendQueryParameter("pa", cleanUpi)
-                                            .appendQueryParameter("pn", storeName.ifBlank { "MarginMart" })
-                                            .appendQueryParameter("am", amountStr)
-                                            .appendQueryParameter("cu", "INR")
-                                            .appendQueryParameter("tn", "Order payment at $storeName")
-                                            .build()
-                                        val upiIntent = Intent(Intent.ACTION_VIEW, upiUri)
-                                        try {
-                                            context.startActivity(Intent.createChooser(upiIntent, "Pay with UPI App"))
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, "No UPI app found. Copy UPI ID and pay from GPay/PhonePe.", Toast.LENGTH_LONG).show()
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PlumPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp)
-                                        .testTag("pay_via_upi_button")
-                                ) {
-                                    Text("Pay ${formatRupees(sellingTotal)} via GPay / PhonePe", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
-                                OutlinedTextField(
-                                    value = upiRef,
-                                    onValueChange = { raw -> upiRef = raw.filter { it.isLetterOrDigit() }.take(24) },
-                                    label = { Text("UPI Ref / UTR No. (after payment, optional)") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("upi_utr_input")
-                                )
-                            } else {
-                                Text(
-                                    text = "Store owner hasn't added a UPI ID yet. Please select Cash on Delivery (COD) or contact the store.",
-                                    color = InkSecondary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
                 if (rewardPoints > 0L) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
@@ -1135,8 +1104,10 @@ fun CartCheckoutSheet(
                     onClick = {
                         attemptedSubmit = true
                         if (canSubmit) {
-                            onPlaceOrder(customerName.trim(), digitsPhone, fullDeliveryAddress, paymentMethod) { ordNum ->
-                                placedOrderNum = ordNum
+                            if (paymentMethod == PaymentMethod.UPI_REF) {
+                                launchDirectUpiPayment()
+                            } else {
+                                submitOrderWithRef(null)
                             }
                         }
                     },
@@ -1146,12 +1117,64 @@ fun CartCheckoutSheet(
                         .height(52.dp)
                         .testTag("confirm_place_order_button"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (paymentMethod == PaymentMethod.UPI_REF) PlumPrimary else ProfitEmerald
+                    )
                 ) {
-                    Text("Place Order (${formatRupees(sellingTotal)})", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text(
+                        text = if (paymentMethod == PaymentMethod.UPI_REF) {
+                            "Pay & Place Order (${formatRupees(sellingTotal)})"
+                        } else {
+                            "Place Order (${formatRupees(sellingTotal)})"
+                        },
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
                 }
                 Spacer(modifier = Modifier.height(22.dp))
             }
         }
+    }
+
+    if (showUpiVerifyDialog) {
+        AlertDialog(
+            onDismissRequest = { showUpiVerifyDialog = false },
+            containerColor = CardWhite,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Did your payment succeed?",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = InkPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "If you completed ${formatRupees(sellingTotal)} payment in GPay/PhonePe/Paytm, tap Yes to confirm your order.",
+                    color = InkSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showUpiVerifyDialog = false
+                        submitOrderWithRef("UPI-VERIFY")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ProfitEmerald),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Yes, Confirm Order", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showUpiVerifyDialog = false },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Not Paid / Retry")
+                }
+            }
+        )
     }
 }
