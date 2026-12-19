@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -89,10 +89,25 @@ jobs:
             gradle :app:assembleDebug --no-daemon
           fi
 
-      - name: Upload MarginMart APK
+      - name: Upload MarginMart APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MarginMart-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk MarginMart.apk
+          TAG="v1.0.${{ github.run_number }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" MarginMart.apk --clobber
+          else
+            gh release create "$TAG" MarginMart.apk \
+              --title "MarginMart APK ($TAG)" \
+              --notes "Download MarginMart.apk below and install on your Android phone." \
+              --latest
+          fi
