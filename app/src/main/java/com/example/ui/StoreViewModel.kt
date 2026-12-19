@@ -12,10 +12,12 @@ import com.example.data.OrderStatus
 import com.example.data.PaymentMethod
 import com.example.data.ProductCategory
 import com.example.data.ProductCost
+import com.example.data.ReferralClaim
 import com.example.data.StoreOrder
 import com.example.data.StoreProduct
 import com.example.data.StoreProfile
 import com.example.data.StoreRepository
+import com.example.data.UserWallet
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -37,7 +39,7 @@ sealed interface UiState<out T> {
 }
 
 enum class StoreTab {
-    SHOP, PRICING, ORDERS
+    SHOP, PRICING, ORDERS, REFER
 }
 
 class StoreViewModel(
@@ -144,6 +146,54 @@ class StoreViewModel(
             initialValue = UiState.Loading
         )
 
+    val walletState: StateFlow<UserWallet?> = repository.observeUserWallet(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing user wallet", firestoreError ?: error)
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    val myReferralState: StateFlow<ReferralClaim?> = repository.observeMyReferralClaim(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing my referral claim", firestoreError ?: error)
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    val allReferralsState: StateFlow<List<ReferralClaim>> = (
+        if (isAdmin) repository.observeAllReferralClaims()
+        else flowOf(emptyList())
+    )
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing all referrals", firestoreError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
     private val _activeTab = MutableStateFlow(StoreTab.SHOP)
     val activeTab: StateFlow<StoreTab> = _activeTab.asStateFlow()
 
@@ -163,10 +213,13 @@ class StoreViewModel(
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
     fun initializeStoreIfNeeded(user: FirebaseUser) {
-        if (!isAdmin) return
         viewModelScope.launch {
-            repository.ensureSharedStoreExists(user, isAdmin = true)
-                .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to initialize store" }
+            repository.ensureUserWalletExists(user)
+                .onFailure { Log.w(TAG, "Failed to initialize user wallet", it) }
+            if (isAdmin) {
+                repository.ensureSharedStoreExists(user, isAdmin = true)
+                    .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to initialize store" }
+            }
         }
     }
 
@@ -189,6 +242,45 @@ class StoreViewModel(
 
     fun clearToast() {
         _toastMessage.value = null
+    }
+
+    fun notifyMessage(message: String) {
+        _toastMessage.value = message
+    }
+
+    fun submitReferralCode(displayName: String, rawCode: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            repository.submitReferralCode(displayName, rawCode)
+                .onSuccess { referrerName ->
+                    _toastMessage.value = "Referral code applied! Pending approval from store owner ($referrerName)."
+                }
+                .onFailure {
+                    _toastMessage.value = it.localizedMessage ?: "Could not apply referral code"
+                }
+            onDone()
+        }
+    }
+
+    fun approveReferral(claim: ReferralClaim) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            repository.approveReferral(claim)
+                .onSuccess {
+                    _toastMessage.value = "Approved! +${claim.bonusPoints} pts added to both users."
+                }
+                .onFailure {
+                    _toastMessage.value = it.localizedMessage ?: "Failed to approve referral"
+                }
+        }
+    }
+
+    fun rejectReferral(referredUid: String) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            repository.rejectReferral(referredUid)
+                .onSuccess { _toastMessage.value = "Referral marked rejected" }
+                .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to reject referral" }
+        }
     }
 
     fun addToCart(product: StoreProduct) {

@@ -10,6 +10,24 @@ import org.json.JSONObject
 
 const val STORE_DOC_ID = "main"
 const val ADMIN_OWNER_EMAIL = "chauhanjignesh8320@gmail.com"
+const val REFERRAL_BONUS_POINTS = 50L
+
+enum class ReferralStatus(val label: String) {
+    PENDING("Pending Approval"),
+    APPROVED("Approved • +50 pts"),
+    REJECTED("Rejected");
+
+    companion object {
+        fun fromRaw(raw: String?): ReferralStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+fun generateReferralCode(uid: String): String {
+    val clean = uid.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
+    val suffix = clean.takeLast(6).padStart(6, 'X')
+    return "MM$suffix"
+}
 
 enum class ProductCategory(val displayName: String) {
     FASHION("Fashion"),
@@ -181,3 +199,59 @@ fun calculateOrderProfit(order: StoreOrder, costsByProductId: Map<String, Produc
         0.0
     }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class UserWallet(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "Shopper",
+    val referralCode: String = "",
+    val rewardPoints: Long = 0L,
+    val totalReferrals: Long = 0L,
+    @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
+    @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "userId" to userId,
+        "displayName" to displayName.trim().take(60).ifBlank { "Shopper" },
+        "referralCode" to referralCode,
+        "rewardPoints" to 0L,
+        "totalReferrals" to 0L,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralCodeDoc(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "Shopper",
+    val code: String = "",
+    @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "ownerUid" to ownerUid,
+        "ownerName" to ownerName.trim().take(60).ifBlank { "Shopper" },
+        "code" to code,
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralClaim(
+    @DocumentId val id: String = "",
+    val referredUid: String = "",
+    val referredName: String = "Shopper",
+    val referrerUid: String = "",
+    val referrerName: String = "Friend",
+    val referralCode: String = "",
+    val bonusPoints: Long = REFERRAL_BONUS_POINTS,
+    val status: String = ReferralStatus.PENDING.name,
+    @com.google.firebase.firestore.ServerTimestamp val createdAt: Timestamp? = null,
+    @com.google.firebase.firestore.ServerTimestamp val updatedAt: Timestamp? = null
+)
+

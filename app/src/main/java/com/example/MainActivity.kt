@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -69,6 +70,7 @@ import com.example.data.ADMIN_OWNER_EMAIL
 import com.example.data.AdminProductItem
 import com.example.data.OrderStatus
 import com.example.data.ProductCategory
+import com.example.data.ReferralStatus
 import com.example.data.StoreRepository
 import com.example.ui.StoreTab
 import com.example.ui.StoreViewModel
@@ -79,6 +81,7 @@ import com.example.ui.screens.CartCheckoutSheet
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.PricingStudioScreen
 import com.example.ui.screens.ProductEditorSheet
+import com.example.ui.screens.ReferEarnScreen
 import com.example.ui.screens.ShopTabScreen
 import com.example.ui.screens.StoreSettingsDialog
 import com.example.ui.theme.CardWhite
@@ -243,6 +246,9 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
     val adminProducts by viewModel.adminProductsState.collectAsStateWithLifecycle()
     val productCosts by viewModel.productCostsState.collectAsStateWithLifecycle()
     val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
+    val wallet by viewModel.walletState.collectAsStateWithLifecycle()
+    val myReferralClaim by viewModel.myReferralState.collectAsStateWithLifecycle()
+    val allReferrals by viewModel.allReferralsState.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -300,6 +306,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                 val products = (productsState as? UiState.Success)?.data ?: emptyList()
                 val orders = (ordersState as? UiState.Success)?.data ?: emptyList()
                 val newOrdersCount = if (isAdmin) orders.count { it.status == OrderStatus.NEW.name } else 0
+                val pendingReferralsCount = if (isAdmin) allReferrals.count { it.status == ReferralStatus.PENDING.name } else 0
 
                 Scaffold(
                     containerColor = WarmIvoryBg,
@@ -320,6 +327,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                             activeTab == StoreTab.SHOP && isAdmin -> "Owner Storefront"
                                             activeTab == StoreTab.SHOP -> "Live Catalog"
                                             activeTab == StoreTab.PRICING -> "Owner Pricing Studio"
+                                            activeTab == StoreTab.REFER -> "Refer & Earn Rewards"
                                             isAdmin -> "All Customer Orders & Profit"
                                             else -> "My Orders"
                                         },
@@ -407,13 +415,37 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                         Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null)
                                     }
                                 },
-                                label = { Text(if (isAdmin) stringResource(R.string.tab_orders) else "My Orders") },
+                                label = { Text(if (isAdmin) stringResource(R.string.tab_orders) else "My Orders", maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = PlumPrimary,
                                     selectedTextColor = PlumPrimary,
                                     indicatorColor = MagentaSoft
                                 ),
                                 modifier = Modifier.testTag("nav_orders")
+                            )
+                            NavigationBarItem(
+                                selected = activeTab == StoreTab.REFER,
+                                onClick = { viewModel.selectTab(StoreTab.REFER) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (pendingReferralsCount > 0) {
+                                                Badge(containerColor = DangerRed, contentColor = Color.White) {
+                                                    Text(pendingReferralsCount.toString())
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null)
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.tab_refer), maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = PlumPrimary,
+                                    selectedTextColor = PlumPrimary,
+                                    indicatorColor = MagentaSoft
+                                ),
+                                modifier = Modifier.testTag("nav_refer")
                             )
                         }
                     }
@@ -486,6 +518,25 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                                 onUpdateStatus = viewModel::updateOrderStatus,
                                 onBackToShop = { viewModel.selectTab(StoreTab.SHOP) }
                             )
+
+                            StoreTab.REFER -> ReferEarnScreen(
+                                storeName = profile.storeName,
+                                isAdmin = isAdmin,
+                                wallet = wallet,
+                                myReferralClaim = myReferralClaim,
+                                allReferrals = allReferrals,
+                                onCodeCopied = { viewModel.notifyMessage("Referral code copied!") },
+                                onSubmitReferralCode = { code, onDone ->
+                                    viewModel.submitReferralCode(
+                                        displayName = firebaseUser.displayName?.trim().orEmpty().ifBlank { "Shopper" },
+                                        rawCode = code,
+                                        onDone = onDone
+                                    )
+                                },
+                                onApproveReferral = viewModel::approveReferral,
+                                onRejectReferral = viewModel::rejectReferral,
+                                onBackToShop = { viewModel.selectTab(StoreTab.SHOP) }
+                            )
                         }
                     }
                 }
@@ -493,6 +544,7 @@ fun AuthenticatedStoreApp(firebaseUser: FirebaseUser) {
                 if (showCartSheet) {
                     CartCheckoutSheet(
                         cart = cart,
+                        rewardPoints = wallet?.rewardPoints ?: 0L,
                         onUpdateQty = viewModel::updateCartQuantity,
                         onPlaceOrder = viewModel::placeOrder,
                         onDismiss = { showCartSheet = false }

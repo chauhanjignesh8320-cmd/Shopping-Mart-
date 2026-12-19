@@ -427,4 +427,242 @@ class StoreRepository(
                 null
             }
         }
+
+    suspend fun ensureUserWalletExists(firebaseUser: FirebaseUser): Result<Unit> {
+        val uid = firebaseUser.uid
+        val docPath = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Signed-in user mismatch" }
+            val walletRef = db.collection("users").document(uid)
+            val snap = walletRef.get().await()
+            if (!snap.exists()) {
+                val displayName = firebaseUser.displayName?.trim()?.take(60)?.ifBlank { "Shopper" } ?: "Shopper"
+                val code = generateReferralCode(uid)
+                val codeRef = db.collection("referralCodes").document(code)
+                val codeSnap = codeRef.get().await()
+                val wallet = UserWallet(
+                    userId = uid,
+                    displayName = displayName,
+                    referralCode = code
+                )
+                val batch = db.batch()
+                batch.set(walletRef, wallet.toCreateMap())
+                if (!codeSnap.exists()) {
+                    batch.set(
+                        codeRef,
+                        ReferralCodeDoc(
+                            ownerUid = uid,
+                            ownerName = displayName,
+                            code = code
+                        ).toCreateMap()
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeUserWallet(userId: String): Flow<UserWallet?> = flow {
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$userId"
+        emitAll(
+            db.collection("users").document(userId)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(UserWallet::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(ex, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyReferralClaim(userId: String): Flow<ReferralClaim?> = flow {
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val path = "referrals/$userId"
+        emitAll(
+            db.collection("referrals").document(userId)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(ReferralClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(ex, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllReferralClaims(): Flow<List<ReferralClaim>> = flow {
+        val path = "referrals"
+        emitAll(
+            db.collection("referrals")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(ReferralClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser != null) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun submitReferralCode(
+        userDisplayName: String,
+        rawCode: String
+    ): Result<String> {
+        val code = rawCode.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(16)
+        if (code.length < 6) {
+            return Result.failure(IllegalArgumentException("Enter a valid referral code"))
+        }
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val claimRef = db.collection("referrals").document(uid)
+        return try {
+            val existingClaim = claimRef.get().await()
+            if (existingClaim.exists()) {
+                return Result.failure(IllegalStateException("You have already used a referral code"))
+            }
+            val codeSnap = db.collection("referralCodes").document(code).get().await()
+            if (!codeSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Referral code not found"))
+            }
+            val referrerUid = codeSnap.getString("ownerUid") ?: ""
+            val referrerName = codeSnap.getString("ownerName") ?: "Friend"
+            if (referrerUid.isBlank() || referrerUid == uid) {
+                return Result.failure(IllegalArgumentException("You cannot use your own referral code"))
+            }
+            claimRef.set(
+                mapOf(
+                    "referredUid" to uid,
+                    "referredName" to userDisplayName.trim().take(60).ifBlank { "Shopper" },
+                    "referrerUid" to referrerUid,
+                    "referrerName" to referrerName.trim().take(60).ifBlank { "Friend" },
+                    "referralCode" to code,
+                    "bonusPoints" to REFERRAL_BONUS_POINTS,
+                    "status" to ReferralStatus.PENDING.name,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(referrerName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, claimRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun approveReferral(claim: ReferralClaim): Result<Unit> {
+        val docPath = "referrals/${claim.referredUid}"
+        return try {
+            requireUserId()
+            db.runTransaction { tx ->
+                val claimRef = db.collection("referrals").document(claim.referredUid)
+                val claimSnap = tx.get(claimRef)
+                if (!claimSnap.exists() || claimSnap.getString("status") != ReferralStatus.PENDING.name) {
+                    throw IllegalStateException("Referral is no longer pending")
+                }
+                val bonus = claim.bonusPoints.coerceAtLeast(0L)
+                val referrerRef = db.collection("users").document(claim.referrerUid)
+                val referredRef = db.collection("users").document(claim.referredUid)
+
+                val referrerSnap = tx.get(referrerRef)
+                val referredSnap = tx.get(referredRef)
+
+                tx.update(
+                    claimRef,
+                    mapOf(
+                        "status" to ReferralStatus.APPROVED.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                if (referrerSnap.exists()) {
+                    val curPts = referrerSnap.getLong("rewardPoints") ?: 0L
+                    val curRefs = referrerSnap.getLong("totalReferrals") ?: 0L
+                    tx.update(
+                        referrerRef,
+                        mapOf(
+                            "rewardPoints" to (curPts + bonus).coerceAtMost(1_000_000L),
+                            "totalReferrals" to (curRefs + 1L).coerceAtMost(100_000L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                if (referredSnap.exists()) {
+                    val curPts = referredSnap.getLong("rewardPoints") ?: 0L
+                    tx.update(
+                        referredRef,
+                        mapOf(
+                            "rewardPoints" to (curPts + bonus).coerceAtMost(1_000_000L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectReferral(referredUid: String): Result<Unit> {
+        val docPath = "referrals/$referredUid"
+        return try {
+            requireUserId()
+            db.collection("referrals").document(referredUid)
+                .update(
+                    mapOf(
+                        "status" to ReferralStatus.REJECTED.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
 }

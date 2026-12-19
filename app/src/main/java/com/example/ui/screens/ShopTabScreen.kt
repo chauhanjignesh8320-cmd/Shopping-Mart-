@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Stars
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -559,6 +560,7 @@ private fun StorefrontProductCard(
 @Composable
 fun CartCheckoutSheet(
     cart: List<CartItem>,
+    rewardPoints: Long = 0L,
     onUpdateQty: (String, Int) -> Unit,
     onPlaceOrder: (customerName: String, phone: String, address: String, paymentMethod: PaymentMethod, onSuccess: (String) -> Unit) -> Unit,
     onDismiss: () -> Unit
@@ -691,6 +693,37 @@ fun CartCheckoutSheet(
                                 selectedLabelColor = Color.White
                             )
                         )
+                    }
+                }
+
+                if (rewardPoints > 0L) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = ProfitEmeraldBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("checkout_reward_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stars,
+                                contentDescription = null,
+                                tint = ProfitEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Available Reward Points: $rewardPoints pts • Mention at delivery for ₹$rewardPoints discount",
+                                color = ProfitEmerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 15.sp
+                            )
+                        }
                     }
                 }
 

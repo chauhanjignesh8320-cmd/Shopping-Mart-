@@ -6,6 +6,7 @@
     <string name="tab_shop">Shop</string>
     <string name="tab_pricing">My Pricing</string>
     <string name="tab_orders">Orders</string>
+    <string name="tab_refer">Refer</string>
     <string name="add_product">Add Product</string>
     <string name="place_order">Place Order</string>
 </resources>

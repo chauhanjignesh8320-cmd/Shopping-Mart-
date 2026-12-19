@@ -65,6 +65,50 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
       "required": ["customerUid", "orderNumber", "customerName", "customerPhone", "deliveryAddress", "paymentMethod", "itemSummary", "lineItemsJson", "totalItemsCount", "sellingTotal", "status", "createdAt", "updatedAt"]
+    },
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "User referral code and admin-approved store reward points balance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "referralCode": { "type": "string", "description": "Unique shareable referral code." },
+        "rewardPoints": { "type": "integer", "description": "Approved store reward points (1 pt = ₹1 discount)." },
+        "totalReferrals": { "type": "integer", "description": "Approved referral count." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "displayName", "referralCode", "rewardPoints", "totalReferrals", "createdAt", "updatedAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Public lookup record mapping a referral code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Referrer Firebase Auth UID." },
+        "ownerName": { "type": "string", "description": "Referrer display name." },
+        "code": { "type": "string", "description": "Uppercase referral code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["ownerUid", "ownerName", "code", "createdAt"]
+    },
+    "ReferralClaim": {
+      "title": "ReferralClaim",
+      "description": "One-time referral claim submitted by a referred user and approved/rejected by admin.",
+      "type": "object",
+      "properties": {
+        "referredUid": { "type": "string", "description": "New user Firebase Auth UID (matches document ID)." },
+        "referredName": { "type": "string", "description": "New user display name." },
+        "referrerUid": { "type": "string", "description": "Referrer Firebase Auth UID." },
+        "referrerName": { "type": "string", "description": "Referrer display name." },
+        "referralCode": { "type": "string", "description": "Submitted referral code." },
+        "bonusPoints": { "type": "integer", "description": "Fixed store reward points bonus (50)." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["referredUid", "referredName", "referrerUid", "referrerName", "referralCode", "bonusPoints", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -83,6 +127,18 @@
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/StoreOrder" },
       "description": "Customer orders routed directly to the store owner admin; customers read only their own."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "User referral code and admin-approved reward points balance."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Single-document lookup mapping referral codes to their owners."
+    },
+    "/referrals/{referredUid}": {
+      "schema": { "$ref": "#/entities/ReferralClaim" },
+      "description": "One-time referral claim moderated by the store owner admin."
     }
   }
 }

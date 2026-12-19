@@ -71,6 +71,32 @@ function validOrder(customerUid, now) {
   };
 }
 
+function validWallet(uid, name, code, now) {
+  return {
+    userId: uid,
+    displayName: name,
+    referralCode: code,
+    rewardPoints: 0,
+    totalReferrals: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function validReferralClaim(referredUid, referredName, referrerUid, referrerName, code, now) {
+  return {
+    referredUid,
+    referredName,
+    referrerUid,
+    referrerName,
+    referralCode: code,
+    bonusPoints: 50,
+    status: "PENDING",
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -87,7 +113,7 @@ beforeEach(async () => {
   if (testEnv) await testEnv.clearFirestore();
 });
 
-test("Unauthenticated users cannot read or write any shared store collection", async () => {
+test("Unauthenticated users cannot read or write any shared store or referral collection", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
   const past = new Date(Date.now() - 2000);
 
@@ -95,6 +121,9 @@ test("Unauthenticated users cannot read or write any shared store collection", a
   await assertFails(unauth.collection("products").get());
   await assertFails(unauth.collection("productCosts").get());
   await assertFails(unauth.collection("orders").get());
+  await assertFails(unauth.collection("users").doc(CUSTOMER_A_UID).get());
+  await assertFails(unauth.collection("referralCodes").doc("MMABC123").get());
+  await assertFails(unauth.collection("referrals").doc(CUSTOMER_A_UID).get());
   await assertFails(unauth.collection("orders").doc("o1").set(validOrder(CUSTOMER_A_UID, past)));
 });
 
@@ -111,7 +140,6 @@ test("Admin can manage store, products, and private product costs", async () => 
       updatedAt: new Date(Date.now() - 1000),
     })
   );
-  // Reject ghost field on product
   await assertFails(
     admin.collection("products").doc("prod_1").update({
       supplierPrice: 100.0,
@@ -145,24 +173,48 @@ test("Customers can place NEW orders and read only their own; admin reads all an
   const customerB = testEnv.authenticatedContext(CUSTOMER_B_UID, CUSTOMER_B_TOKEN).firestore();
   const admin = testEnv.authenticatedContext(ADMIN_UID, ADMIN_TOKEN).firestore();
 
-  // Customer A cannot forge customerUid or non-NEW status
   await assertFails(customerA.collection("orders").doc("o_bad1").set(validOrder(CUSTOMER_B_UID, past)));
   await assertFails(customerA.collection("orders").doc("o_bad2").set({ ...validOrder(CUSTOMER_A_UID, past), status: "CONFIRMED" }));
-
-  // Customer A places valid order
   await assertSucceeds(customerA.collection("orders").doc("ord_a").set(validOrder(CUSTOMER_A_UID, past)));
   await assertSucceeds(customerA.collection("orders").where("customerUid", "==", CUSTOMER_A_UID).get());
-
-  // Customer B cannot read Customer A's order or list all orders
   await assertFails(customerB.collection("orders").doc("ord_a").get());
   await assertFails(customerB.collection("orders").get());
-
-  // Customer A cannot change order status
   await assertFails(customerA.collection("orders").doc("ord_a").update({ status: "DELIVERED", updatedAt: new Date(Date.now() - 500) }));
-
-  // Admin reads ALL orders and transitions NEW -> CONFIRMED -> DELIVERED -> locked
   await assertSucceeds(admin.collection("orders").get());
   await assertSucceeds(admin.collection("orders").doc("ord_a").update({ status: "CONFIRMED", updatedAt: new Date(Date.now() - 2000) }));
   await assertSucceeds(admin.collection("orders").doc("ord_a").update({ status: "DELIVERED", updatedAt: new Date(Date.now() - 1000) }));
   await assertFails(admin.collection("orders").doc("ord_a").update({ status: "CANCELLED", updatedAt: new Date(Date.now() - 500) }));
+});
+
+test("Refer & Earn blocks self-referral and self-crediting; admin approves once and credits points", async () => {
+  const past = new Date(Date.now() - 10000);
+  const customerA = testEnv.authenticatedContext(CUSTOMER_A_UID, CUSTOMER_A_TOKEN).firestore();
+  const customerB = testEnv.authenticatedContext(CUSTOMER_B_UID, CUSTOMER_B_TOKEN).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID, ADMIN_TOKEN).firestore();
+
+  // Cannot create wallet with free points
+  await assertFails(customerA.collection("users").doc(CUSTOMER_A_UID).set({ ...validWallet(CUSTOMER_A_UID, "Alice", "MMALICE1", past), rewardPoints: 500 }));
+  await assertSucceeds(customerA.collection("users").doc(CUSTOMER_A_UID).set(validWallet(CUSTOMER_A_UID, "Alice", "MMALICE1", past)));
+  await assertSucceeds(customerA.collection("referralCodes").doc("MMALICE1").set({ ownerUid: CUSTOMER_A_UID, ownerName: "Alice", code: "MMALICE1", createdAt: past }));
+  await assertSucceeds(customerB.collection("users").doc(CUSTOMER_B_UID).set(validWallet(CUSTOMER_B_UID, "Bob", "MMBOB123", past)));
+
+  // Customer cannot self-inflate reward points
+  await assertFails(customerA.collection("users").doc(CUSTOMER_A_UID).update({ rewardPoints: 100, updatedAt: new Date(Date.now() - 1000) }));
+  // Bob can look up Alice's code by exact ID, but cannot list all codes
+  await assertSucceeds(customerB.collection("referralCodes").doc("MMALICE1").get());
+  await assertFails(customerB.collection("referralCodes").get());
+
+  // Self-referral denied
+  await assertFails(customerA.collection("referrals").doc(CUSTOMER_A_UID).set(validReferralClaim(CUSTOMER_A_UID, "Alice", CUSTOMER_A_UID, "Alice", "MMALICE1", past)));
+  // Valid claim created by Bob once
+  await assertSucceeds(customerB.collection("referrals").doc(CUSTOMER_B_UID).set(validReferralClaim(CUSTOMER_B_UID, "Bob", CUSTOMER_A_UID, "Alice", "MMALICE1", past)));
+  // Bob cannot self-approve
+  await assertFails(customerB.collection("referrals").doc(CUSTOMER_B_UID).update({ status: "APPROVED", updatedAt: new Date(Date.now() - 1000) }));
+  // Admin lists & approves once, and credits both wallets
+  await assertSucceeds(admin.collection("referrals").get());
+  await assertSucceeds(admin.collection("referrals").doc(CUSTOMER_B_UID).update({ status: "APPROVED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertSucceeds(admin.collection("users").doc(CUSTOMER_A_UID).update({ rewardPoints: 50, totalReferrals: 1, updatedAt: new Date(Date.now() - 1000) }));
+  await assertSucceeds(admin.collection("users").doc(CUSTOMER_B_UID).update({ rewardPoints: 50, updatedAt: new Date(Date.now() - 1000) }));
+  // Cannot re-approve / modify after APPROVED
+  await assertFails(admin.collection("referrals").doc(CUSTOMER_B_UID).update({ status: "REJECTED", updatedAt: new Date(Date.now() - 500) }));
 });
